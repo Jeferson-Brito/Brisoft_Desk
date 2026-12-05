@@ -744,7 +744,12 @@ class WhatsAppService {
       const versionOptions = {};
       if (!state.creds.me) {
         const revision = await baileys.fetchLatestWaWebVersion({ signal: AbortSignal.timeout(5000) });
-        versionOptions.version = revision.version;
+        if (revision.isLatest) {
+          versionOptions.version = revision.version;
+        }
+        const version = versionOptions.version ?? baileys.DEFAULT_CONNECTION_CONFIG.version;
+        const source = revision.isLatest ? 'consultada' : 'embutida';
+        console.info(`[WhatsApp] Revisão Web ${version.join('.')} (${source}) para pareamento.`);
       }
       const sock = baileys.default({
         ...versionOptions,
@@ -940,7 +945,7 @@ class WhatsAppService {
         const pairingRejected = statusCode === 405 && !account.lastConnectedAt;
         const disconnectReason = pairingRejected ? 'pairing_rejected' : loggedOut ? 'device_logout' : 'connection_lost';
         account.status = 'disconnected';
-        account.lastDisconnectedAt = account.lastDisconnectedAt || new Date().toISOString();
+        account.lastDisconnectedAt = new Date().toISOString();
         account.disconnectReason = disconnectReason;
         account.qrCode = null;
         account.initializing = false;
