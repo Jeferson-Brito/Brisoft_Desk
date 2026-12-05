@@ -177,7 +177,11 @@
                 </div>
               </div>
 
-              <div v-if="account.status === 'scan_qr'" class="qr-area">
+              <div v-if="account.status === 'connecting'" class="qr-loading" role="status">Aguardando o QR Code do WhatsApp…</div>
+              <p v-else-if="account.status === 'disconnected' && account.disconnectReason === 'pairing_rejected'" role="status">
+                O WhatsApp recusou a conexão antes de gerar o QR Code (405). Clique em Conectar número para tentar novamente.
+              </p>
+              <div v-else-if="account.status === 'scan_qr'" class="qr-area">
                 <img v-if="account.qrCode" :src="account.qrCode" alt="QR Code para conectar WhatsApp" />
                 <div v-else class="qr-loading"><i class="fa-solid fa-spinner fa-spin"></i> Gerando QR Code...</div>
                 <p>Abra o WhatsApp no celular, acesse <strong>Aparelhos conectados</strong> e escaneie o código.</p>
@@ -460,7 +464,7 @@ function accountStatusLabel(status) {
   return ({ connected: 'Conectado', scan_qr: 'Aguardando QR Code', connecting: 'Conectando', disconnected: 'Desconectado' })[status] || 'Desconectado'
 }
 function disconnectReasonLabel(reason) {
-  return ({ connection_lost: 'Conexão perdida', device_logout: 'Logout no aparelho', manual_disconnect: 'Desconectado manualmente', initialization_error: 'Falha ao iniciar' })[reason] || '—'
+  return ({ pairing_rejected: 'Pareamento recusado (405)', connection_lost: 'Conexão perdida', device_logout: 'Logout no aparelho', manual_disconnect: 'Desconectado manualmente', initialization_error: 'Falha ao iniciar' })[reason] || '—'
 }
 function statusClass(status) { return status === 'connected' ? 'connected' : status === 'scan_qr' || status === 'connecting' ? 'pending' : 'disconnected' }
 function formatDate(value) { return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) }

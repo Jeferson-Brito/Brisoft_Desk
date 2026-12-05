@@ -692,6 +692,7 @@ class WhatsAppService {
     if (!account) throw new Error('Conta do WhatsApp não encontrada.');
     if (account.initializing || account.status === 'connected') return this.publicAccount(account, true);
     if (!isAutoReconnect) {
+      clearTimeout(account.reconnectTimer);
       account.reconnectAttempts = 0;
     }
     account.initializing = true;
@@ -738,13 +739,21 @@ class WhatsAppService {
           scheduleSessionBackup(account);
         }
       };
+      // O primeiro pareamento precisa de uma revisão aceita pelo WhatsApp Web.
+      // O Baileys retorna a versão embutida se a consulta estiver indisponível.
+      const versionOptions = {};
+      if (!state.creds.me) {
+        const revision = await baileys.fetchLatestWaWebVersion({ signal: AbortSignal.timeout(5000) });
+        versionOptions.version = revision.version;
+      }
       const sock = baileys.default({
+        ...versionOptions,
         auth: {
           creds: state.creds,
           keys: baileys.makeCacheableSignalKeyStore(persistentKeys, socketLogger)
         },
         logger: socketLogger,
-        browser: ['Brisoft Desk', 'Chrome', '1.0.0'],
+        browser: baileys.Browsers.macOS('Chrome'),
         // Mantém as notificações e a sincronização normais no celular principal.
         // Quando true, o WhatsApp pode considerar o cliente Web permanentemente
         // ativo e reduzir a entrega de notificações para o telefone.
@@ -928,7 +937,8 @@ class WhatsAppService {
         }
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         const loggedOut = statusCode === DisconnectReason.loggedOut;
-        const disconnectReason = loggedOut ? 'device_logout' : 'connection_lost';
+        const pairingRejected = statusCode === 405 && !account.lastConnectedAt;
+        const disconnectReason = pairingRejected ? 'pairing_rejected' : loggedOut ? 'device_logout' : 'connection_lost';
         account.status = 'disconnected';
         account.lastDisconnectedAt = account.lastDisconnectedAt || new Date().toISOString();
         account.disconnectReason = disconnectReason;
@@ -947,6 +957,9 @@ class WhatsAppService {
           ticketService.handleAccountDisconnected(account.id, 'device_logout', this.io).catch(error => {
             console.error(`[WhatsApp:${account.name}] falha ao processar desconexão após logout do aparelho:`, error.message);
           });
+        } else if (pairingRejected) {
+          account.nextReconnectAt = null;
+          await this.saveConfigs().catch(() => {});
         } else if (!account.manualDisconnect && account.active !== false) {
           ticketService.handleAccountDisconnected(account.id, 'connection_lost', this.io).catch(() => {});
           account.reconnectAttempts += 1;
