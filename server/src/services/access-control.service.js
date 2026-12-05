@@ -29,7 +29,7 @@ async function loadSupervisorDepartments(userId, primaryDepartmentId = null) {
   if (!userId || !isSupabaseConfigured()) return fallback;
   const { data, error } = await supabase
     .from('supervisor_departments')
-    .select('department_id, departments(id, name, color)')
+    .select('department_id, departments!supervisor_departments_department_id_fkey(id, name, color)')
     .eq('user_id', userId);
   if (error) {
     if (/supervisor_departments|schema cache|does not exist/i.test(error.message || '')) return fallback;

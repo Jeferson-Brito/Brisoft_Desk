@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS tickets (
     agent_name VARCHAR(255),
     encerrado_em VARCHAR(20),
     encerrado_por VARCHAR(255),
-    channel VARCHAR(30) DEFAULT 'whatsapp',
+    channel TEXT DEFAULT 'whatsapp',
     handled_via VARCHAR(30) DEFAULT 'pending',
     direct_whatsapp_messages INT DEFAULT 0,
     platform_messages INT DEFAULT 0,

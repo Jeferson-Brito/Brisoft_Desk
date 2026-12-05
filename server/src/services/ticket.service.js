@@ -869,9 +869,12 @@ ${rendered}`,
         return payload;
       };
       const routeWithoutBot = async (targetTicket, incomingText, storeIncomingMessage = true, noticeTemplate = botConfig.disabled_routing_message) => {
-        if (!defaultDepartment) throw new Error('Nenhum departamento disponível para o roteamento automático.');
-        const held = await holdOutsideBusinessHours(targetTicket, defaultDepartment, incomingText, storeIncomingMessage);
-        if (held) return held;
+        if (defaultDepartment) {
+          const held = await holdOutsideBusinessHours(targetTicket, defaultDepartment, incomingText, storeIncomingMessage);
+          if (held) return held;
+        } else {
+          noticeTemplate = 'Recebemos sua mensagem. Aguarde, nossa equipe vai continuar o atendimento por aqui.';
+        }
         const updatePayload = {
           status: 'aguardando',
           assumed: false,
@@ -880,8 +883,8 @@ ${rendered}`,
           assumed_at: null,
           queued_at: now.toISOString(),
           scheduled_queue_at: null,
-          department: defaultDepartment.name,
-          department_id: defaultDepartment.id,
+          department: defaultDepartment?.name ?? null,
+          department_id: defaultDepartment?.id ?? null,
           time: t,
           preview: incomingText.slice(0, 50),
           unread_count: Math.max(1, (targetTicket.unread_count || 0) + 1),
@@ -892,13 +895,13 @@ ${rendered}`,
           assertSupabase(await supabase.from('messages').insert(incomingMessagePayload(targetTicket.id)), 'Falha ao registrar mensagem recebida');
         }
         Object.assign(targetTicket, updatePayload);
-        await sendBotText(targetTicket.id, noticeTemplate, { departamento: defaultDepartment.name });
         const fullTicket = await this.getFullTicket(targetTicket.id);
         if (io && fullTicket) {
           emitTicketEvent(io, 'ticket_created', { ticket: fullTicket }, fullTicket);
           scheduleKpiUpdate(io);
         }
-        return { type: 'bot_disabled_routed', ticket: fullTicket || targetTicket };
+        await sendBotText(targetTicket.id, noticeTemplate);
+        return { type: defaultDepartment ? 'bot_disabled_routed' : 'general_queue_routed', ticket: fullTicket || targetTicket };
       };
       const botStatePrefix = '[Chatbot][State] ';
       const saveBotState = async (ticketId, state) => {
@@ -932,6 +935,7 @@ ${rendered}`,
         return { type: 'chatbot_asking_name', ticket: targetTicket };
       };
       const startDepartmentRouting = async targetTicket => {
+        if (!deptList.length) return routeWithoutBot(targetTicket, text, false);
         // O número dedicado define o destino, mas continua passando pelo bot e
         // chega à fila sem responsável. Somente grupos são permanentes/assumidos.
         if (dedicatedDepartment) {
@@ -1284,6 +1288,11 @@ ${rendered}`,
          if (botConfig.human_handoff_enabled && matchesHumanHandoff(cleanText, botConfig.human_handoff_keywords)) {
            return routeWithoutBot(ticket, text, false, botConfig.human_handoff_message);
          }
+
+         // Retoma conversas que ficaram no bot quando não havia departamentos.
+         const collectingName = botConfig.collect_customer_name &&
+           ['awaiting_name', 'confirming_name'].includes(botState?.step);
+         if (!deptList.length && !collectingName) return startDepartmentRouting(ticket);
 
          if (msgData.mediaType && !botConfig.accept_media_during_routing) {
            try { await sendBotText(ticket.id, botConfig.media_during_routing_message); } catch(e) {}
@@ -1991,7 +2000,7 @@ ${rendered}`,
     const now = new Date();
     const { data: heldTickets, error } = await supabase
       .from('tickets')
-      .select('*, departments(id, name, business_hours, after_hours_message)')
+      .select('*, departments!tickets_department_id_fkey(id, name, business_hours, after_hours_message)')
       .eq('status', 'fora_horario')
       .lte('scheduled_queue_at', now.toISOString())
       .limit(100);
@@ -2240,7 +2249,7 @@ ${rendered}`,
       let tickets = await fetchAllTicketPages(() => {
         let ticketQuery = supabase
           .from('tickets')
-          .select('*, departments(id, name, color, allow_device_message_mutations)')
+          .select('*, departments!tickets_department_id_fkey(id, name, color, allow_device_message_mutations)')
           .in('status', ['aguardando', 'em_atendimento', 'grupo'])
           .order('updated_at', { ascending: false });
         return scopeTicketQuery(ticketQuery, user);
@@ -2253,7 +2262,7 @@ ${rendered}`,
         const linkedIds = (links || []).map(item => item.ticket_id).filter(Boolean);
         if (linkedIds.length) {
           const known = new Set((tickets || []).map(item => String(item.id)));
-          const { data: linkedTickets } = await supabase.from('tickets').select('*, departments(id, name, color, allow_device_message_mutations)').in('id', linkedIds).in('status', ['aguardando', 'em_atendimento', 'grupo']);
+          const { data: linkedTickets } = await supabase.from('tickets').select('*, departments!tickets_department_id_fkey(id, name, color, allow_device_message_mutations)').in('id', linkedIds).in('status', ['aguardando', 'em_atendimento', 'grupo']);
           tickets = [...(tickets || []), ...(linkedTickets || []).filter(item => !known.has(String(item.id)))];
         }
       }
@@ -2362,7 +2371,7 @@ ${rendered}`,
     try {
       const { data: ticket, error } = await supabase
         .from('tickets')
-        .select('*, departments(id, name, color, allow_device_message_mutations)')
+        .select('*, departments!tickets_department_id_fkey(id, name, color, allow_device_message_mutations)')
         .eq('id', ticketId)
         .single();
       if (error || !ticket) return null;
@@ -2732,7 +2741,7 @@ ${rendered}`,
   async getHistory(user) {
     if (!isSupabaseConfigured()) return [];
     try {
-      const select = '*, departments(id, name, color)';
+      const select = '*, departments!tickets_department_id_fkey(id, name, color)';
       const baseQuery = () => supabase.from('tickets').select(select).eq('status', 'finalizado');
       let tickets = [];
       let participatedTicketIds = new Set();

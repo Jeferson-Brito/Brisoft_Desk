@@ -33,7 +33,7 @@ class UsersController {
 
         if (error) throw error;
         const { data: assignments, error: assignmentError } = isAdmin(req.user)
-          ? await supabase.from('supervisor_departments').select('user_id, department_id, departments(id, name, color)')
+          ? await supabase.from('supervisor_departments').select('user_id, department_id, departments!supervisor_departments_department_id_fkey(id, name, color)')
           : { data: [], error: null };
         if (assignmentError && !/supervisor_departments|schema cache|does not exist/i.test(assignmentError.message || '')) throw assignmentError;
         const users = (data || []).map(u => ({

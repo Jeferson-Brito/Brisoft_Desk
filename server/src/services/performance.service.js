@@ -241,8 +241,8 @@ function buildTrend(tickets, period) {
 }
 
 let performanceColumnsAvailable = null;
-const FULL_SELECT = 'id, user_id, department_id, agent_name, encerrado_por, status, is_employee, is_group, created_at, queued_at, updated_at, started_at, assumed_at, first_response_at, finished_at, closed_at, sla_minutes_target, sla_met, departments(id, name, color, sla_target_minutes)';
-const SAFE_SELECT = 'id, user_id, department_id, agent_name, encerrado_por, status, is_employee, is_group, created_at, updated_at, assumed_at, closed_at, departments(id, name, color, sla_target_minutes)';
+const FULL_SELECT = 'id, user_id, department_id, agent_name, encerrado_por, status, is_employee, is_group, created_at, queued_at, updated_at, started_at, assumed_at, first_response_at, finished_at, closed_at, sla_minutes_target, sla_met, departments!tickets_department_id_fkey(id, name, color, sla_target_minutes)';
+const SAFE_SELECT = 'id, user_id, department_id, agent_name, encerrado_por, status, is_employee, is_group, created_at, updated_at, assumed_at, closed_at, departments!tickets_department_id_fkey(id, name, color, sla_target_minutes)';
 
 class PerformanceService {
   async loadPeriod(period, departmentId = null, force = false) {
