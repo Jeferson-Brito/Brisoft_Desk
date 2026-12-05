@@ -270,7 +270,11 @@ io.on('connection', (socket) => {
   });
 
   // Envia status atual do WhatsApp assim que o cliente conecta
-  socket.emit('whatsapp_status', whatsappService.getStatusForUser(socket.user));
+  if (isSaasTenancyEnabled() && socket.user.company_id) {
+    runWithTenant(socket.user, () => socket.emit('whatsapp_status', whatsappService.getStatusForUser(socket.user)));
+  } else {
+    socket.emit('whatsapp_status', whatsappService.getStatusForUser(socket.user));
+  }
 
   // Transmite lista e total de usuários online
   broadcastOnlineUsers();

@@ -1,5 +1,6 @@
 const { supabase, isSupabaseConfigured } = require('../config/supabase');
 const { isAdmin, isSupervisor, departmentIds, canAccessDepartment } = require('./access-control.service');
+const { getCompanyId } = require('./tenant-context');
 
 const PAGE_SIZE = 1000;
 const MAX_FETCH_ROWS = 8000;
@@ -240,15 +241,15 @@ function buildTrend(tickets, period) {
 }
 
 let performanceColumnsAvailable = null;
-const FULL_SELECT = 'id, user_id, department_id, department, agent_name, encerrado_por, status, is_employee, is_group, created_at, queued_at, updated_at, started_at, assumed_at, first_response_at, finished_at, closed_at, sla_minutes_target, sla_met, departments(id, name, color, sla_target_minutes)';
-const SAFE_SELECT = 'id, user_id, department_id, department, agent_name, encerrado_por, status, is_employee, is_group, created_at, updated_at, assumed_at, closed_at, departments(id, name, color, sla_target_minutes)';
+const FULL_SELECT = 'id, user_id, department_id, agent_name, encerrado_por, status, is_employee, is_group, created_at, queued_at, updated_at, started_at, assumed_at, first_response_at, finished_at, closed_at, sla_minutes_target, sla_met, departments(id, name, color, sla_target_minutes)';
+const SAFE_SELECT = 'id, user_id, department_id, agent_name, encerrado_por, status, is_employee, is_group, created_at, updated_at, assumed_at, closed_at, departments(id, name, color, sla_target_minutes)';
 
 class PerformanceService {
   async loadPeriod(period, departmentId = null, force = false) {
     const scopeKey = Array.isArray(departmentId)
       ? departmentId.slice().sort().join(',')
       : (departmentId ? String(departmentId) : 'all');
-    const cacheKey = `${period.key}:${scopeKey}`;
+    const cacheKey = `${getCompanyId() || 'legacy'}:${period.key}:${scopeKey}`;
 
     if (!force) {
       const cached = periodDataCache.get(cacheKey);
@@ -309,7 +310,8 @@ class PerformanceService {
     const requestedPeriod = parseMonth(filters.month);
     const previousPeriod = parseMonth(requestedPeriod.previousKey);
 
-    const userScope = isAdmin(user) ? 'admin' : (isSupervisor(user) ? `sup:${user?.id}` : `agent:${user?.id}`);
+    const companyScope = user?.company_id || getCompanyId() || 'legacy';
+    const userScope = isAdmin(user) ? `${companyScope}:admin` : (isSupervisor(user) ? `${companyScope}:sup:${user?.id}` : `${companyScope}:agent:${user?.id}`);
     const filterScope = `dept:${filters.departmentId || 'all'}:agent:${filters.agentId || 'all'}`;
     const cacheKey = `${requestedPeriod.key}:${userScope}:${filterScope}`;
 

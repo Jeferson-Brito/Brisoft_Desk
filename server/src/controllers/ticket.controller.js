@@ -287,8 +287,8 @@ class TicketController {
       });
       return res.json({ success: true, performance });
     } catch (err) {
-      console.error('Erro ao buscar desempenho:', err);
-      return res.status(500).json({ success: false, error: err.message });
+      console.error('Erro ao buscar desempenho:', err?.message || err);
+      return res.status(500).json({ success: false, error: 'Não foi possível carregar os indicadores. Tente novamente.' });
     }
   }
 }

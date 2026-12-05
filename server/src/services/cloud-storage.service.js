@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { supabase, isSupabaseConfigured } = require('../config/supabase');
+const { LEGACY_COMPANY_ID, getCompanyId } = require('./tenant-context');
 
 const MEDIA_BUCKET = process.env.SUPABASE_MEDIA_BUCKET || 'chat-media';
 const SESSION_BUCKET = process.env.SUPABASE_SESSION_BUCKET || 'whatsapp-sessions';
@@ -78,16 +79,24 @@ function storageEnabled() {
   return isSupabaseConfigured() && process.env.CLOUD_STORAGE_ENABLED !== 'false';
 }
 
+function mediaObjectPath(filename) {
+  const companyId = getCompanyId();
+  return companyId ? `${companyId}/${filename}` : filename;
+}
+
 async function uploadMedia(filename, buffer, contentType = 'application/octet-stream') {
   if (!storageEnabled()) return false;
-  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(filename, buffer, { contentType, upsert: true, cacheControl: '86400' });
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(mediaObjectPath(filename), buffer, { contentType, upsert: true, cacheControl: '86400' });
   if (error) throw error;
   return true;
 }
 
 async function downloadMedia(filename) {
   if (!storageEnabled()) return null;
-  const { data, error } = await supabase.storage.from(MEDIA_BUCKET).download(filename);
+  let { data, error } = await supabase.storage.from(MEDIA_BUCKET).download(mediaObjectPath(filename));
+  if ((!data || error) && getCompanyId() === LEGACY_COMPANY_ID) {
+    ({ data, error } = await supabase.storage.from(MEDIA_BUCKET).download(filename));
+  }
   if (error || !data) return null;
   return { buffer: Buffer.from(await data.arrayBuffer()), contentType: data.type || 'application/octet-stream' };
 }
@@ -188,5 +197,5 @@ module.exports = {
   backupSession,
   deleteSession,
   cleanupMediaOlderThan,
-  _test: { createSessionSnapshot, parseSessionSnapshot, mapWithConcurrency, SESSION_SNAPSHOT_FILE }
+  _test: { createSessionSnapshot, parseSessionSnapshot, mapWithConcurrency, mediaObjectPath, SESSION_SNAPSHOT_FILE }
 };

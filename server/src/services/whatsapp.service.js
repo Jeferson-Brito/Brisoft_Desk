@@ -8,6 +8,7 @@ const { buildAudioPayload } = require('./media-payload.service');
 const ticketService = require('./ticket.service');
 const KeyedTaskQueue = require('./keyed-task-queue.service');
 const { supabase, isSupabaseConfigured } = require('../config/supabase');
+const { LEGACY_COMPANY_ID, getCompanyId, runWithTenant } = require('./tenant-context');
 const cloudStorage = require('./cloud-storage.service');
 
 const SESSION_ROOT = path.join(__dirname, '../../session_auth');
@@ -131,6 +132,10 @@ function safeAccountId(value) {
   return String(value || '').replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
+function authDirectoryForAccount(account) {
+  return path.join(ACCOUNTS_ROOT, safeAccountId(account?.companyId || 'legacy'), safeAccountId(account?.id));
+}
+
 function normalizeAccountRouting(config = {}) {
   const routingMode = config.routing_mode === ROUTING_MODE_DEPARTMENT || config.routingMode === ROUTING_MODE_DEPARTMENT
     ? ROUTING_MODE_DEPARTMENT
@@ -189,7 +194,7 @@ async function applyAccountRoutingWithPersistence(account, routing, persist) {
 
 function loadLidMap(account) {
   try {
-    const file = path.join(ACCOUNTS_ROOT, account.id, 'lid-map.json');
+    const file = path.join(account.authDir || authDirectoryForAccount(account), 'lid-map.json');
     if (fs.existsSync(file)) {
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       for (const [k, v] of Object.entries(data)) {
@@ -199,7 +204,7 @@ function loadLidMap(account) {
   } catch (_) {}
 
   try {
-    const credsFile = path.join(ACCOUNTS_ROOT, account.id, 'creds.json');
+    const credsFile = path.join(account.authDir || authDirectoryForAccount(account), 'creds.json');
     if (fs.existsSync(credsFile)) {
       const creds = JSON.parse(fs.readFileSync(credsFile, 'utf8'));
       if (creds?.me?.id && creds?.me?.lid) {
@@ -214,7 +219,7 @@ function saveLidMap(account) {
   clearTimeout(account.lidMapSaveTimer);
   account.lidMapSaveTimer = setTimeout(() => {
     account.lidMapSaveTimer = null;
-    const file = path.join(ACCOUNTS_ROOT, account.id, 'lid-map.json');
+    const file = path.join(account.authDir || authDirectoryForAccount(account), 'lid-map.json');
     const obj = Object.fromEntries(account.lidMap.entries());
     fs.promises.writeFile(file, JSON.stringify(obj)).catch(() => {});
   }, 400);
@@ -230,7 +235,7 @@ function scheduleSessionBackup(account, delayMs = 15000) {
       return;
     }
     try {
-      account.sessionBackupPromise = cloudStorage.backupSession(account.id, account.authDir);
+      account.sessionBackupPromise = cloudStorage.backupSession(account.companyId ? `${account.companyId}/${account.id}` : account.id, account.authDir);
       await account.sessionBackupPromise;
     } catch (error) {
       console.warn(`[WhatsApp:${account.name}] falha ao salvar sessão na nuvem: ${error.message}`);
@@ -440,22 +445,67 @@ class WhatsAppService {
     this.startExternalTicketCleanup();
     this.migrateLegacySession();
 
-    let configs = await this.loadConfigs();
-    const defaultSession = path.join(ACCOUNTS_ROOT, 'default', 'creds.json');
-    if (configs.length === 0 && fs.existsSync(defaultSession)) {
-      configs = [{ id: 'default', name: 'WhatsApp Principal', active: true, created_at: new Date().toISOString() }];
-      await this.saveConfigs(configs);
+    const { isSaasTenancyEnabled, rawSupabase } = require('../config/supabase');
+    let companyIds = [null];
+    if (isSaasTenancyEnabled()) {
+      const { data: companies, error } = await rawSupabase.from('companies').select('id');
+      if (error) throw new Error(`Não foi possível carregar empresas para inicializar os WhatsApps: ${error.message}`);
+      companyIds = (companies || []).map(row => row.id);
     }
-
-    for (const config of configs) this.ensureAccount(config);
+    for (const companyId of companyIds) {
+      const loadCompanyAccounts = async () => {
+        let configs = await this.loadConfigs();
+        const companyKey = companyId || 'legacy';
+        const defaultSession = path.join(ACCOUNTS_ROOT, companyKey, 'default', 'creds.json');
+        if (configs.length === 0 && fs.existsSync(defaultSession)) {
+          configs = [{ id: 'default', company_id: companyId, name: 'WhatsApp Principal', active: true, created_at: new Date().toISOString() }];
+          await this.saveConfigs(configs);
+        }
+        for (const config of configs) this.ensureAccount({ ...config, company_id: companyId || config.company_id || null });
+      };
+      if (companyId) await runWithTenant({ id: '__system__', company_id: companyId }, loadCompanyAccounts);
+      else await loadCompanyAccounts();
+    }
     for (const account of this.accounts.values()) {
-      if (account.active !== false) this.initialize(account.id).catch(error => console.error(`[WhatsApp:${account.name}]`, error.message));
+      if (account.active !== false) this.withAccountTenant(account, () => this.initialize(account.id))
+        .catch(error => console.error(`[WhatsApp:${account.name}]`, error.message));
     }
+  }
+
+  withAccountTenant(account, callback) {
+    if (account?.companyId) return runWithTenant({ id: '__system__', company_id: account.companyId }, callback);
+    return callback();
+  }
+
+  accountStorageKey(account) {
+    return account?.companyId ? `${account.companyId}/${account.id}` : account?.id;
+  }
+
+  accountAuthDirectory(account) {
+    const companyKey = account?.companyId || 'legacy';
+    const target = path.join(ACCOUNTS_ROOT, safeAccountId(companyKey), safeAccountId(account?.id));
+    const legacyPath = path.join(ACCOUNTS_ROOT, safeAccountId(account?.id));
+    if (account?.companyId === LEGACY_COMPANY_ID && fs.existsSync(legacyPath) && !fs.existsSync(target)) {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.renameSync(legacyPath, target);
+    }
+    return target;
+  }
+
+  findAccount(accountId) {
+    const account = this.accounts.get(safeAccountId(accountId));
+    if (!account) return null;
+    if (require('../config/supabase').isSaasTenancyEnabled() && account.companyId !== getCompanyId()) return null;
+    return account;
+  }
+
+  enqueueAccountTask(account, key, task) {
+    return this.messageQueue.enqueue(`${account.id}:${key}`, () => this.withAccountTenant(account, task));
   }
 
   async backupAllSessions() {
     const tasks = [...this.accounts.values()].map(account =>
-      cloudStorage.backupSession(account.id, path.join(ACCOUNTS_ROOT, account.id))
+      cloudStorage.backupSession(this.accountStorageKey(account), this.accountAuthDirectory(account))
         .catch(error => console.warn(`[WhatsApp:${account.name}] falha no backup final da sessão: ${error.message}`))
     );
     await Promise.all(tasks);
@@ -464,7 +514,7 @@ class WhatsAppService {
   migrateLegacySession() {
     const legacyCreds = path.join(SESSION_ROOT, 'creds.json');
     if (!fs.existsSync(legacyCreds)) return;
-    const target = path.join(ACCOUNTS_ROOT, 'default');
+    const target = path.join(ACCOUNTS_ROOT, LEGACY_COMPANY_ID, 'default');
     fs.mkdirSync(target, { recursive: true });
     for (const entry of fs.readdirSync(SESSION_ROOT, { withFileTypes: true })) {
       if (entry.name === 'accounts') continue;
@@ -490,8 +540,15 @@ class WhatsAppService {
       console.warn(failure.message);
       return false;
     }
-    const value = configs || [...this.accounts.values()].map(account => ({
+    const companyId = getCompanyId();
+    if (require('../config/supabase').isSaasTenancyEnabled() && !companyId) {
+      throw new Error('Recusando salvar contas WhatsApp sem o contexto da empresa.');
+    }
+    const value = configs || [...this.accounts.values()]
+      .filter(account => !require('../config/supabase').isSaasTenancyEnabled() || account.companyId === companyId)
+      .map(account => ({
       id: account.id,
+      company_id: account.companyId,
       name: account.name,
       active: account.active !== false,
       phone: account.phone || null,
@@ -508,7 +565,7 @@ class WhatsAppService {
       disconnect_reason: account.disconnectReason || null,
       reconnect_attempts: account.reconnectAttempts || 0,
       next_reconnect_at: account.nextReconnectAt || null
-    }));
+      }));
     const { error } = await supabase.from('system_settings').upsert({ key: SETTINGS_KEY, value, updated_at: new Date() }, { onConflict: 'key' });
     if (error) {
       const failure = new Error(`Falha ao salvar contas do WhatsApp: ${error.message}`);
@@ -526,6 +583,7 @@ class WhatsAppService {
       const routing = normalizeAccountRouting(config);
       this.accounts.set(id, {
         id,
+        companyId: config.company_id || getCompanyId() || null,
         name: String(config.name || 'WhatsApp').slice(0, 80),
         active: config.active !== false,
         phone: config.phone || null,
@@ -571,8 +629,11 @@ class WhatsAppService {
   async createAccount(name, value = {}) {
     const cleanName = String(name || '').trim();
     if (!cleanName) throw new Error('Informe um nome para identificar a conta.');
-    if (this.accounts.size >= 20) throw new Error('Limite de 20 contas do WhatsApp atingido.');
-    const account = this.ensureAccount({ id: crypto.randomUUID(), name: cleanName, active: true, ...value });
+    const companyId = getCompanyId();
+    const ownedAccounts = [...this.accounts.values()].filter(item => item.companyId === companyId);
+    if (ownedAccounts.length >= 20) throw new Error('Limite de 20 contas do WhatsApp atingido por empresa.');
+    if (!companyId && require('../config/supabase').isSaasTenancyEnabled()) throw new Error('Empresa não identificada para criar a conexão.');
+    const account = this.ensureAccount({ id: crypto.randomUUID(), company_id: companyId, name: cleanName, active: true, ...value });
     if (account.fallbackDepartmentId) await this.validateFallbackDepartment(account);
     await this.saveConfigs();
     await this.initialize(account.id);
@@ -580,7 +641,7 @@ class WhatsAppService {
   }
 
   async updateAccountRouting(accountId, value = {}) {
-    const account = this.accounts.get(safeAccountId(accountId));
+    const account = this.findAccount(accountId);
     if (!account) throw new Error('Conta do WhatsApp não encontrada.');
     if (!isSupabaseConfigured()) throw new Error('O Supabase precisa estar configurado para salvar o roteamento do WhatsApp.');
 
@@ -627,7 +688,7 @@ class WhatsAppService {
   }
 
   async initialize(accountId, { isAutoReconnect = false } = {}) {
-    const account = this.accounts.get(safeAccountId(accountId));
+    const account = this.findAccount(accountId);
     if (!account) throw new Error('Conta do WhatsApp não encontrada.');
     if (account.initializing || account.status === 'connected') return this.publicAccount(account, true);
     if (!isAutoReconnect) {
@@ -639,14 +700,18 @@ class WhatsAppService {
     account.nextReconnectAt = null;
     this.emitAccounts();
 
-    const authDir = path.join(ACCOUNTS_ROOT, account.id);
+    const authDir = this.accountAuthDirectory(account);
     account.authDir = authDir;
     fs.mkdirSync(authDir, { recursive: true });
+    loadLidMap(account);
     if (!fs.existsSync(path.join(authDir, 'creds.json'))) {
       try {
         const restoreStartedAt = Date.now();
         console.log(`[WhatsApp:${account.name}] restaurando sessão do armazenamento seguro...`);
-        const restored = await cloudStorage.restoreSession(account.id, authDir);
+        let restored = await cloudStorage.restoreSession(this.accountStorageKey(account), authDir);
+        if (!restored && account.companyId === LEGACY_COMPANY_ID) {
+          restored = await cloudStorage.restoreSession(account.id, authDir);
+        }
         if (restored) console.log(`[WhatsApp:${account.name}] sessão restaurada do armazenamento seguro (${restored} arquivos em ${((Date.now() - restoreStartedAt) / 1000).toFixed(1)}s).`);
       } catch (error) {
         console.warn(`[WhatsApp:${account.name}] não foi possível restaurar a sessão: ${error.message}`);
@@ -792,7 +857,7 @@ class WhatsAppService {
       if (this.recentMessageIds.has(messageKey)) continue;
       this.rememberMessageId(messageKey);
 
-      this.messageQueue.enqueue(`${account.id}:${rawJid}`, async () => {
+      this.enqueueAccountTask(account, rawJid, async () => {
         if (rawJid.includes('@g.us')) {
           const res = await this.processGroupMessage(account, msg, downloadMediaMessage, downloadContentFromMessage);
           if (res && String(res.type).startsWith('ignored_')) this.recentMessageIds.delete(messageKey);
@@ -876,8 +941,8 @@ class WhatsAppService {
         if (loggedOut) {
           account.phone = null;
           account.displayName = null;
-          fs.rmSync(path.join(ACCOUNTS_ROOT, account.id), { recursive: true, force: true });
-          cloudStorage.deleteSession(account.id).catch(() => {});
+          fs.rmSync(this.accountAuthDirectory(account), { recursive: true, force: true });
+          cloudStorage.deleteSession(this.accountStorageKey(account)).catch(() => {});
           this.saveConfigs().catch(() => {});
           ticketService.handleAccountDisconnected(account.id, 'device_logout', this.io).catch(error => {
             console.error(`[WhatsApp:${account.name}] falha ao processar desconexão após logout do aparelho:`, error.message);
@@ -971,7 +1036,7 @@ class WhatsAppService {
         if (this.recentMessageIds.has(messageKey)) continue;
         this.rememberMessageId(messageKey);
 
-        this.messageQueue.enqueue(`${account.id}:${rawJid}`, async () => {
+        this.enqueueAccountTask(account, rawJid, async () => {
           if (rawJid.includes('@g.us')) {
             if (msg.key.fromMe) {
               await new Promise(resolve => setTimeout(resolve, 350));
@@ -1121,7 +1186,7 @@ class WhatsAppService {
       for (const rawCall of calls || []) {
         const call = normalizeCallEvent(rawCall);
         if (!call.from || call.isGroup) continue;
-        this.messageQueue.enqueue(`${account.id}:call:${call.from}`, async () => {
+        this.enqueueAccountTask(account, `call:${call.from}`, async () => {
           const phone = await this.extractPhone(account, call.from);
           return ticketService.processWhatsAppCall({
             ...call,
@@ -1431,8 +1496,9 @@ class WhatsAppService {
   }
 
   selectAccount(accountId = null) {
-    if (accountId) return this.accounts.get(accountId) || null;
-    return [...this.accounts.values()].find(account => account.status === 'connected') || null;
+    if (accountId) return this.findAccount(accountId);
+    return [...this.accounts.values()].find(account => account.status === 'connected'
+      && (!require('../config/supabase').isSaasTenancyEnabled() || account.companyId === getCompanyId())) || null;
   }
 
   async sendMessage(target, text, accountId = null, options = {}) {
@@ -1514,7 +1580,7 @@ class WhatsAppService {
   }
 
   async disconnect(accountId) {
-    const account = this.accounts.get(safeAccountId(accountId));
+    const account = this.findAccount(accountId);
     if (!account) throw new Error('Conta do WhatsApp não encontrada.');
     account.manualDisconnect = true;
     clearTimeout(account.reconnectTimer);
@@ -1529,8 +1595,8 @@ class WhatsAppService {
     account.qrCode = null;
     account.phone = null;
     account.displayName = null;
-    fs.rmSync(path.join(ACCOUNTS_ROOT, account.id), { recursive: true, force: true });
-    await cloudStorage.deleteSession(account.id).catch(error => console.warn(`[WhatsApp:${account.name}] falha ao remover sessão da nuvem: ${error.message}`));
+    fs.rmSync(this.accountAuthDirectory(account), { recursive: true, force: true });
+    await cloudStorage.deleteSession(this.accountStorageKey(account)).catch(error => console.warn(`[WhatsApp:${account.name}] falha ao remover sessão da nuvem: ${error.message}`));
     await this.saveConfigs();
     this.emitAccounts();
     await ticketService.handleAccountDisconnected(account.id, 'manual_disconnect', this.io).catch(error => {
@@ -1539,8 +1605,10 @@ class WhatsAppService {
   }
 
   async removeAccount(accountId) {
+    const account = this.findAccount(accountId);
+    if (!account) throw new Error('Conta do WhatsApp não encontrada.');
     await this.disconnect(accountId);
-    this.accounts.delete(safeAccountId(accountId));
+    this.accounts.delete(account.id);
     await this.saveConfigs();
     this.emitAccounts();
   }
@@ -1568,7 +1636,12 @@ class WhatsAppService {
   }
 
   getAccounts(includeQr = false) {
-    return [...this.accounts.values()].map(account => this.publicAccount(account, includeQr));
+    const companyId = getCompanyId();
+    const accounts = [...this.accounts.values()].filter(account => {
+      if (!require('../config/supabase').isSaasTenancyEnabled()) return true;
+      return Boolean(companyId && account.companyId === companyId);
+    });
+    return accounts.map(account => this.publicAccount(account, includeQr));
   }
 
   getStatus() {
@@ -1597,7 +1670,14 @@ class WhatsAppService {
 
   getStatusForUser(user) {
     if (!user) return this.getPublicStatus();
-    if (user.role === 'Administrador') return this.getStatus();
+    const companyId = getCompanyId();
+    const companyAccounts = [...this.accounts.values()].filter(account =>
+      !require('../config/supabase').isSaasTenancyEnabled() || (companyId && account.companyId === companyId)
+    );
+    if (user.role === 'Administrador') {
+      const accounts = companyAccounts.map(account => this.publicAccount(account, true));
+      return { status: accounts.some(a => a.status === 'connected') ? 'connected' : accounts.some(a => a.status === 'scan_qr') ? 'scan_qr' : 'disconnected', accounts };
+    }
 
     const userDepts = new Set([
       ...(Array.isArray(user.department_ids) ? user.department_ids : []),
@@ -1605,7 +1685,7 @@ class WhatsAppService {
     ].filter(Boolean).map(String));
 
     const includeQr = user.role === 'Supervisor';
-    const accounts = this.getAccounts(includeQr).filter(acc => {
+    const accounts = companyAccounts.map(account => this.publicAccount(account, includeQr)).filter(acc => {
       const accDept = acc.departmentId ? String(acc.departmentId) : null;
       const fallbackDept = acc.fallbackDepartmentId ? String(acc.fallbackDepartmentId) : null;
       return (accDept && userDepts.has(accDept)) || (fallbackDept && userDepts.has(fallbackDept));
@@ -1621,7 +1701,7 @@ class WhatsAppService {
     if (!this.io) return;
     const allAccountsWithQr = this.getAccounts(true);
     const allAccounts = this.getAccounts(false);
-    // Administradores recebem todas as contas com QR
+    // O adaptador Socket.IO aplica a sala do tenant do contexto atual.
     this.io.to('admins').emit('whatsapp_accounts_updated', { accounts: allAccountsWithQr });
 
     // O departamento recebe o status, sem o QR de pareamento.

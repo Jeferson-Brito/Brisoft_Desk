@@ -1,4 +1,5 @@
 const { supabase, isSupabaseConfigured } = require('../config/supabase');
+const { getCompanyId } = require('./tenant-context');
 const performanceService = require('./performance.service');
 const { isAdmin, isSupervisor, departmentIds, canAccessDepartment } = require('./access-control.service');
 
@@ -113,7 +114,7 @@ class WallboardService {
   }
 
   async getPerformance(user, departmentId, force = false) {
-    const key = `${departmentId}`;
+    const key = `${getCompanyId() || 'legacy'}:${departmentId}`;
     const cached = performanceCache.get(key);
     if (!force && cached && cached.expiresAt > Date.now()) return cached.value;
     const value = await performanceService.getPerformance(
