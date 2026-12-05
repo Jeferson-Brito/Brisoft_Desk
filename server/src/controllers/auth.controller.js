@@ -58,7 +58,8 @@ async function checkTempAdmin(email, password) {
   if (!match) return null;
   return {
     id: TEMP_ADMIN_ID,
-    name: 'Admin Temporário',
+    name: 'Superadministrador',
+    is_platform_admin: true,
     email: TEMP_ADMIN_EMAIL,
     role: 'Administrador',
     is_temporary: true,
@@ -291,12 +292,13 @@ class AuthController {
     // req.user é injetado pelo middleware requireAuth
     const { id, is_temporary } = req.user;
 
-    if (is_temporary || id === TEMP_ADMIN_ID) {
+    if (is_temporary && id === TEMP_ADMIN_ID) {
       return res.json({
         success: true,
         user: {
           id: TEMP_ADMIN_ID,
-          name: 'Admin Temporário',
+          name: 'Superadministrador',
+          is_platform_admin: true,
           email: TEMP_ADMIN_EMAIL,
           role: 'Administrador',
           is_temporary: true,

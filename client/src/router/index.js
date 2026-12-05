@@ -127,6 +127,7 @@ const routes = [
       { path: 'avaliacoes',        redirect: { name: 'desempenho' } },
       { path: 'clientes',          name: 'clientes',          component: ClientesView          },
       { path: 'mensagens-rapidas', name: 'mensagens_rapidas', component: MensagensRapidasView  },
+      { path: 'plataforma', component: lazyWithRetry(() => import('@/views/PlataformaView.vue')), meta: { requiresPlatformAdmin: true } },
       { path: 'perfil',            name: 'perfil',            component: PerfilView            },
       {
         path: 'configuracoes',
@@ -187,6 +188,8 @@ router.beforeEach(async (to, from) => {
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
+
+  if (to.meta.requiresPlatformAdmin && !auth.user?.is_platform_admin) return { name: 'atendimentos' }
 
   if (to.meta.requiresAdmin && !auth.isAdmin) {
     return { name: 'atendimentos' }

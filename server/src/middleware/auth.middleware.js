@@ -62,7 +62,7 @@ function assertCredentialsStillValid(payload, user) {
 async function resolveAuthenticatedUser(token) {
   const payload = jwt.verify(token, JWT_SECRET);
 
-  if (payload.is_temporary || payload.id === '__temp_admin__') {
+  if (payload.id === '__temp_admin__' && payload.is_temporary === true) {
     const { isTempAdminActive } = require('../controllers/auth.controller');
     if (!isTempAdminActive()) throw new Error('Administrador temporário desativado');
     return { ...payload, company_id: payload.company_id || LEGACY_COMPANY_ID };

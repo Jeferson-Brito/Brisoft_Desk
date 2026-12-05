@@ -5,7 +5,7 @@
 
 const bcrypt = require('bcryptjs');
 const { supabase, isSupabaseConfigured } = require('../config/supabase');
-const { destroyTempAdmin, TEMP_ADMIN_ID } = require('./auth.controller');
+const { TEMP_ADMIN_ID } = require('./auth.controller');
 const { isAdmin, isSupervisor, departmentIds, replaceSupervisorDepartments } = require('../services/access-control.service');
 const userCargoService = require('../services/user-cargo.service');
 
@@ -273,27 +273,7 @@ class UsersController {
 
     // Excluir admin temporário (apenas destrói o hash em memória)
     if (id === TEMP_ADMIN_ID) {
-      // Verificar se há pelo menos 1 admin real ativo antes de destruir
-      if (isSupabaseConfigured()) {
-        const { data: admins } = await supabase
-          .from('users')
-          .select('id')
-          .eq('role', 'Administrador')
-          .eq('is_active', true);
-
-        if (!admins || admins.length === 0) {
-          return res.status(400).json({ success: false, error: 'Crie um administrador definitivo antes de excluir o administrador temporário.' });
-        }
-      } else {
-        const realAdmins = _memoryUsers.filter(u => u.role === 'Administrador' && u.is_active !== false);
-        if (realAdmins.length === 0) {
-          return res.status(400).json({ success: false, error: 'Crie um administrador definitivo antes de excluir o administrador temporário.' });
-        }
-      }
-
-      destroyTempAdmin();
-      req.app.get('io')?.in(`user:${TEMP_ADMIN_ID}`).disconnectSockets(true);
-      return res.json({ success: true, message: 'Administrador temporário excluído com sucesso.' });
+      return res.status(403).json({ error: 'A conta da plataforma é gerenciada no servidor.' });
     }
 
     try {

@@ -34,6 +34,14 @@ router.post('/auth/logout', (req, res) => authController.logout(req, res));
 // ==========================================================================
 // ROTAS PROTEGIDAS (requerem JWT válido)
 // ==========================================================================
+router.use('/platform', requireAuth, (req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (req.user.id !== authController.TEMP_ADMIN_ID || req.user.is_temporary !== true || !authController.isTempAdminActive()) {
+    return res.status(403).json({ error: 'Área exclusiva do superadministrador.' });
+  }
+  next();
+}, require('./platform'));
+
 router.get('/auth/me', requireAuth, (req, res) => authController.me(req, res));
 router.post('/auth/onboarding/complete', requireAuth, (req, res) => authController.completeOnboarding(req, res));
 router.put('/auth/profile', requireAuth, (req, res) => authController.updateProfile(req, res));

@@ -129,6 +129,10 @@
 
     <!-- Seção Inferior: Configurações -->
     <div class="sidebar-nav-footer">
+      <RouterLink v-if="auth.user?.is_platform_admin" class="nav-item" to="/plataforma" active-class="active" title="Empresas da plataforma">
+        <span class="nav-icon-box"><i class="ri-building-line"></i></span>
+        <span class="nav-label">Empresas da plataforma</span>
+      </RouterLink>
       <!-- Configurações -->
       <RouterLink
         v-if="auth.canManageTeam"
@@ -283,6 +287,7 @@ const userInitials = computed(() => {
 })
 
 const roleLabel = computed(() => {
+  if (auth.user?.is_platform_admin) return 'Superadministrador'
   if (auth.user?.cargo) return auth.user.cargo
   if (auth.isAdmin) return 'Administrador'
   if (auth.isSupervisor) return 'Supervisor'
