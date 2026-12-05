@@ -274,6 +274,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* O formulário ocupa a tela até ser salvo ou fechado. */
+:global(body:has(#modalNovoDepartamento.active) .context-tour) { display: none; }
 .context-tour { position:fixed; inset:0; z-index:10001; pointer-events:none; }
 .context-tour-dimmer { position:absolute; inset:0; background:rgba(15,23,42,.48); pointer-events:none; transition:clip-path .36s cubic-bezier(.22,.8,.25,1),opacity .25s ease; }
 .context-tour-focus { position:fixed; border:2px solid #10b981; border-radius:11px; box-shadow:0 0 0 4px rgba(16,185,129,.2); pointer-events:none; transition:all .36s cubic-bezier(.22,.8,.25,1); }

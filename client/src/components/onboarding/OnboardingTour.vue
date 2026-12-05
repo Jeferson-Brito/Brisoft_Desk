@@ -42,11 +42,11 @@ const auth = useAuthStore()
 const router = useRouter()
 const steps = computed(() => [
   { target: 'configuracoes', title: 'O espaço da sua empresa está criado', description: 'O nome informado no cadastro criou o espaço de trabalho da empresa. Agora vamos preparar os dados, o chatbot e o WhatsApp antes do primeiro atendimento.', actionLabel: 'Abrir dados da empresa', route: { path: '/configuracoes', query: { tab: 'geral' } } },
-  { target: 'setup-company', title: '1. Confira os dados da empresa', description: 'Revise o nome e as informações da empresa. Esses dados identificam o espaço da sua equipe dentro do Brisoft Desk.', actionLabel: 'Abrir dados da empresa', route: { path: '/configuracoes', query: { tab: 'geral' } } },
-  { target: 'setup-departments', title: '2. Crie os departamentos', description: 'Separe áreas como Comercial, Financeiro ou Suporte. O chatbot usa esses departamentos para encaminhar cada cliente à equipe certa.', actionLabel: 'Configurar departamentos', route: { path: '/configuracoes', query: { tab: 'departamentos' } } },
-  { target: 'setup-bot', title: '3. Configure o chatbot (IA)', description: 'Defina a mensagem inicial, as opções de triagem e como cada resposta encaminha o cliente. Salve as alterações ao terminar.', actionLabel: 'Configurar chatbot', route: { path: '/configuracao-ia' } },
-  { target: 'setup-whatsapp', title: '4. Conecte o WhatsApp', description: 'Adicione o número que sua empresa usará no atendimento e leia o QR Code com o WhatsApp. Depois de conectado, as mensagens poderão chegar à fila.', actionLabel: 'Conectar WhatsApp', route: { path: '/configuracoes', query: { tab: 'conexoes' } } },
-  ...(auth.isAdmin ? [{ target: 'setup-team', title: '5. Cadastre sua equipe', description: 'Crie os acessos dos atendentes e atribua cada pessoa ao departamento correspondente. Esta etapa pode ser feita depois.', actionLabel: 'Cadastrar equipe', route: { path: '/usuarios' } }] : []),
+  { target: 'setup-company', title: 'Confira os dados da empresa', description: 'Revise o nome e as informações da empresa. Esses dados identificam o espaço da sua equipe dentro do Brisoft Desk.', actionLabel: 'Abrir dados da empresa', route: { path: '/configuracoes', query: { tab: 'geral' } } },
+  { target: 'setup-departments', title: 'Crie os departamentos', description: 'Separe áreas como Comercial, Financeiro ou Suporte. O chatbot usa esses departamentos para encaminhar cada cliente à equipe certa.', actionLabel: 'Criar departamento', route: { path: '/configuracoes', query: { tab: 'departamentos' } } },
+  { target: 'setup-bot', title: 'Configure o chatbot (IA)', description: 'Defina a mensagem inicial, as opções de triagem e como cada resposta encaminha o cliente. Salve as alterações ao terminar.', actionLabel: 'Configurar chatbot', route: { path: '/configuracao-ia' } },
+  { target: 'setup-whatsapp', title: 'Conecte o WhatsApp', description: 'Adicione o número que sua empresa usará no atendimento e leia o QR Code com o WhatsApp. Depois de conectado, as mensagens poderão chegar à fila.', actionLabel: 'Conectar WhatsApp', route: { path: '/configuracoes', query: { tab: 'conexoes' } } },
+  ...(auth.isAdmin ? [{ target: 'setup-team', title: 'Cadastre sua equipe', description: 'Crie os acessos dos atendentes e atribua cada pessoa ao departamento correspondente. Esta etapa pode ser feita depois.', actionLabel: 'Cadastrar equipe', route: { path: '/usuarios' } }] : []),
   { target: 'atendimentos', title: 'Tudo pronto para começar', description: 'Quando terminar a configuração, abra Atendimentos para acompanhar a fila e responder aos clientes. Você pode voltar a qualquer configuração depois.', actionLabel: 'Abrir atendimentos', route: { path: '/atendimentos' } }
 ])
 const active = ref(false)
@@ -144,8 +144,14 @@ function previous() {
   index.value -= 1
   if (current.value?.route) router.push(current.value.route).catch(() => {})
 }
-function openCurrentStep() {
-  if (current.value?.route) router.push(current.value.route).catch(() => {})
+async function openCurrentStep() {
+  const step = current.value
+  if (!step?.route) return
+  await router.push(step.route)
+  await nextTick()
+  if (step.target === 'setup-departments') {
+    document.querySelector('button[data-tour="setup-departments"]')?.click()
+  }
 }
 function handleResize() { viewport.value = { width: window.innerWidth, height: window.innerHeight }; updateTarget() }
 function handleManualStart() { start() }
@@ -174,6 +180,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* O formulário ocupa a tela até ser salvo ou fechado. */
+:global(body:has(#modalNovoDepartamento.active) .tour-root) { display: none; }
 .tour-root { position: fixed; inset: 0; z-index: 10000; pointer-events: none; }
 .tour-dimmer { position: absolute; inset: 0; background: rgba(15, 23, 42, .48); pointer-events: none; transition: clip-path .36s cubic-bezier(.22,.8,.25,1), opacity .25s ease; }
 .tour-focus { position: fixed; border: 2px solid #10b981; border-radius: 12px; box-shadow: 0 0 0 4px rgba(16,185,129,.22); pointer-events: none; transition: all .36s cubic-bezier(.22,.8,.25,1); }
@@ -192,8 +200,8 @@ onUnmounted(() => {
 .tour-count { color: #64748b; font-size: 11px; font-weight: 600; }
 .tour-card h2 { margin: 5px 0 7px; color: #0f172a; font-size: 20px; line-height: 1.25; }
 .tour-card p { margin: 0; color: #475569; font-size: 13px; line-height: 1.6; }
-.tour-actions { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
-.tour-actions button { min-height: 37px; border: 0; border-radius: 9px; padding: 0 12px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.tour-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
+.tour-actions button { white-space: nowrap; min-height: 37px; border: 0; border-radius: 9px; padding: 0 12px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .tour-back { color: #334155; background: #f1f5f9; }
 .tour-skip { margin-right: auto; color: #64748b; background: transparent; }
 .tour-open-step { color: #047857; background: #ecfdf5; }

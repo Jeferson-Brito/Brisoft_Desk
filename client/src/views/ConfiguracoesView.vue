@@ -86,13 +86,13 @@
       </div>
 
       <!-- ABA 2: DEPARTAMENTOS -->
-      <div v-else-if="activeTab === 'departamentos'" class="settings-section-card" data-tour="setup-departments">
+      <div v-else-if="activeTab === 'departamentos'" class="settings-section-card">
         <div class="settings-section-header">
           <div>
             <span class="settings-section-heading">Departamentos de atendimento</span>
             <div class="settings-section-description">Organize filas, cores e responsabilidades da equipe.</div>
           </div>
-          <button class="btn-primary" @click="openNewDepartment">
+          <button class="btn-primary" data-tour="setup-departments" @click="openNewDepartment">
             <i class="fa-solid fa-plus"></i> Novo departamento
           </button>
         </div>
