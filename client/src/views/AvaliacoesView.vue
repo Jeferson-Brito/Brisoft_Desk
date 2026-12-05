@@ -1,6 +1,6 @@
 <template>
   <div class="performance-view">
-    <section class="performance-toolbar">
+    <section class="performance-toolbar" data-tour="guide-performance-filters">
       <div>
         <span class="performance-eyebrow"><i class="fa-solid fa-chart-line"></i> Gestão de desempenho</span>
         <h2>Indicadores mensais da operação</h2>
@@ -16,7 +16,7 @@
 
     <div v-if="error" class="performance-error"><i class="fa-solid fa-triangle-exclamation"></i> {{ error }}</div>
 
-    <section class="performance-kpis" :class="{ loading }">
+    <section class="performance-kpis" data-tour="guide-performance-kpis" :class="{ loading }">
       <article v-for="card in metricCards" :key="card.key" class="performance-kpi-card">
         <div class="performance-kpi-head">
           <span class="performance-kpi-icon" :style="{ color: card.color, background: card.background }"><i :class="card.icon"></i></span>
@@ -27,7 +27,7 @@
     </section>
 
     <section class="performance-main-grid">
-      <article class="performance-panel performance-trend-panel">
+      <article class="performance-panel performance-trend-panel" data-tour="guide-performance-trend">
         <div class="performance-panel-head"><div><h3>Volume diário</h3><p>Chats recebidos e atendimentos concluídos em {{ selectedMonthLabel }}.</p></div><div class="performance-legend"><span><i class="received"></i>Recebidos</span><span><i class="completed"></i>Concluídos</span></div></div>
         <div v-if="trendPoints.length" class="performance-chart">
           <div v-for="point in trendPoints" :key="point.day" class="performance-chart-day" :title="`Dia ${point.day}: ${point.created} recebidos, ${point.completed} concluídos`">
@@ -46,7 +46,7 @@
       </article>
     </section>
 
-    <section class="performance-panel performance-table-panel">
+    <section class="performance-panel performance-table-panel" data-tour="guide-performance-table">
       <div class="performance-panel-head"><div><h3>Desempenho por atendente</h3><p>Resultados individuais do período e evolução em relação ao mês anterior.</p></div><span class="performance-count">{{ agents.length }} atendente(s)</span></div>
       <div class="performance-table-wrap"><table class="performance-table">
         <thead><tr><th>#</th><th>Atendente</th><th>Concluídos</th><th>TMA</th><th>SLA</th><th>Nota</th><th>Satisfação</th><th>Evolução</th></tr></thead>

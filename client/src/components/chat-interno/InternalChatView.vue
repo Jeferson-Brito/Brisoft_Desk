@@ -1,32 +1,41 @@
 <template>
   <div class="internal-chat-layout">
-    <!-- Coluna 1: Fila de Conversas Internas (Design idêntico à aba de Atendimentos) -->
+    <!-- Espaço de comunicação da equipe -->
     <aside class="internal-sidebar queue-column">
-      <!-- 1. Header da Fila (Sem contador de chats abertos) -->
+      <!-- Cabeçalho próprio do mensageiro interno -->
       <div class="queue-header-row">
         <div class="queue-header-left">
-          <h2 class="queue-title-bold">Conversas Internas</h2>
+          <div class="messenger-heading" data-tour="guide-internal-purpose">
+            <span class="messenger-heading-icon"><i class="ri-message-3-line"></i></span>
+            <div>
+              <h2 class="queue-title-bold">Mensagens</h2>
+              <p>Converse com sua equipe</p>
+            </div>
+          </div>
         </div>
         <div class="queue-header-right">
           <button
             type="button"
-            class="queue-filter-btn"
-            title="Nova conversa ou grupo corporativo"
+            class="new-conversation-btn"
+            data-tour="guide-internal-new"
+            title="Iniciar uma conversa ou criar um grupo"
+            aria-label="Nova conversa"
             @click="openNewChatModal('direct')"
           >
-            <span class="queue-icon-box"><i class="ri-add-line"></i></span>
+            <i class="ri-edit-2-line" aria-hidden="true"></i>
           </button>
         </div>
       </div>
 
       <!-- 2. Campo de Busca (Fila única, sem separação por abas) -->
-      <div class="queue-search-row">
+      <div class="queue-search-row" data-tour="guide-internal-search">
         <div class="queue-search-box">
           <span class="search-mag-icon"><i class="ri-search-line"></i></span>
           <input
             v-model="searchTerm"
             type="text"
-            placeholder="Buscar conversa ou colega..."
+            aria-label="Buscar conversas e colegas"
+            placeholder="Buscar conversas e colegas"
           />
           <button
             v-if="searchTerm"
@@ -39,14 +48,22 @@
         </div>
       </div>
 
+      <nav class="messenger-filters" aria-label="Filtrar conversas" data-tour="guide-internal-filters">
+        <button type="button" data-tour-context="conversas-internas:all" :class="{ active: activeFilter === 'all' }" @click="activeFilter = 'all'">Chats</button>
+        <button type="button" data-tour-context="conversas-internas:channels" :class="{ active: activeFilter === 'channels' }" @click="activeFilter = 'channels'">Canais</button>
+        <button type="button" data-tour-context="conversas-internas:direct" :class="{ active: activeFilter === 'direct' }" @click="activeFilter = 'direct'">Pessoas</button>
+        <button type="button" data-tour-context="conversas-internas:unread" :class="{ active: activeFilter === 'unread' }" @click="activeFilter = 'unread'">Não lidas</button>
+      </nav>
 
-
-      <!-- 4. Lista da Fila (Scrollable, Design exato QueueItem) -->
-      <div class="queue-list-container">
-        <div v-if="filteredConversationsList.length === 0 && !searchTerm" class="queue-empty-message">
+      <!-- Lista de conversas recentes -->
+      <div class="queue-list-container" data-tour="guide-internal-list">
+        <div v-if="filteredConversationsList.length === 0 && !searchTerm" class="messenger-list-empty">
           <span class="empty-icon-box"><i class="ri-chat-smile-line"></i></span>
-          <span>Nenhuma conversa nesta lista</span>
+          <strong>{{ activeFilter === 'unread' ? 'Tudo em dia' : activeFilter === 'channels' ? 'Nenhum canal ainda' : activeFilter === 'direct' ? 'Nenhuma conversa com pessoas' : 'Suas conversas aparecerão aqui' }}</strong>
+          <span>{{ activeFilter === 'unread' ? 'Você não tem mensagens não lidas.' : 'Inicie uma conversa ou encontre alguém da equipe pela busca.' }}</span>
         </div>
+
+        <div v-if="filteredConversationsList.length > 0" class="messenger-list-label">CONVERSAS RECENTES</div>
 
         <div
           v-for="conv in filteredConversationsList"
@@ -159,7 +176,7 @@
     </aside>
 
     <!-- Coluna 2: Janela de Conversa Ativa e Painel de Informações -->
-    <main class="internal-chat-main">
+    <main class="internal-chat-main" data-tour="guide-internal-chat">
       <div v-if="chatStore.activeConversation" class="chat-main-container" :class="{ 'with-drawer': showDetailsDrawer }">
         <!-- Painel Central de Mensagens -->
         <div class="chat-conversation-pane">
@@ -204,30 +221,13 @@
                 <p class="chat-subtitle" v-else-if="chatStore.activeConversation.type === 'group'">
                   <span>{{ conversationParticipants.length }} participantes</span>
                 </p>
+                <p class="chat-subtitle" v-else-if="chatStore.activeConversation.type === 'general'">
+                  <span>Canal da empresa · Recados para toda a equipe</span>
+                </p>
               </div>
             </div>
 
             <div class="chat-header-actions">
-              <!-- Botão: Ligação de voz (Em desenvolvimento) -->
-              <button
-                type="button"
-                class="header-action-btn disabled-feature"
-                title="Ligação de voz (Em breve)"
-                @click="notifyVoiceCall"
-              >
-                <i class="ri-phone-line"></i>
-              </button>
-
-              <!-- Botão: Chamada de vídeo (Em desenvolvimento) -->
-              <button
-                type="button"
-                class="header-action-btn disabled-feature"
-                title="Chamada de vídeo (Em breve)"
-                @click="notifyVideoCall"
-              >
-                <i class="ri-vidicon-line"></i>
-              </button>
-
               <!-- Botão: Configurações e Gerenciamento do Grupo (Apenas para Responsáveis) -->
               <button
                 v-if="chatStore.activeConversation.type !== 'direct' && canCurrentUserManageChannel"
@@ -331,10 +331,11 @@
 
             <div v-else-if="chatStore.messages.length === 0" class="empty-chat-state">
               <div class="empty-icon-circle">
-                <i class="ri-chat-smile-2-line"></i>
+                <i :class="chatStore.activeConversation.type === 'general' ? 'ri-megaphone-line' : 'ri-chat-smile-2-line'"></i>
               </div>
-              <h4>Início da conversa</h4>
-              <p>Nenhuma mensagem enviada ainda. Envie uma saudação para começar a interagir!</p>
+              <h4>{{ chatStore.activeConversation.type === 'general' ? 'Canal Geral da Empresa' : 'Comece a conversa' }}</h4>
+              <p v-if="chatStore.activeConversation.type === 'general'">Use este canal para compartilhar avisos e informações com toda a equipe.</p>
+              <p v-else>Esta conversa ainda não tem mensagens. Envie uma mensagem para iniciar.</p>
             </div>
 
             <div v-else class="messages-flow">
@@ -1660,14 +1661,6 @@ async function handleEditGroupAvatarFile(e) {
   }
 }
 
-function notifyVoiceCall() {
-  ui.showToast('A funcionalidade de ligação de voz está em desenvolvimento e estará disponível em breve!', 'info')
-}
-
-function notifyVideoCall() {
-  ui.showToast('A funcionalidade de chamada de vídeo está em desenvolvimento e estará disponível em breve!', 'info')
-}
-
 async function openActiveChatDetails() {
   if (!chatStore.activeConversation) return
   showDetailsDrawer.value = true
@@ -2730,24 +2723,51 @@ function formatMessageTime(dateStr) {
 <style scoped>
 .internal-chat-layout {
   display: grid;
-  grid-template-columns: 290px 1fr;
+  grid-template-columns: 306px minmax(0, 1fr);
   height: 100%;
   max-height: 100%;
   width: 100%;
-  background: #f8fafc;
+  background: #f3f6fa;
   overflow: hidden;
   font-family: inherit;
   box-sizing: border-box;
 }
 
+.new-conversation-btn {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  border: 1px solid #d8e4e8;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #087858;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+  flex: 0 0 36px;
+}
+.new-conversation-btn span { display: none; }
+.new-conversation-btn:hover { background: #eaf6f2; border-color: #a8d7c7; }
+.new-conversation-btn i { font-size: 18px; }
+
 /* ─── FILA LATERAL DE CONVERSAS (Estilo exato da aba de Atendimentos) ────────── */
 .internal-sidebar.queue-column {
-  width: 290px;
-  min-width: 270px;
-  max-width: 300px;
+  width: 306px;
+  min-width: 290px;
+  max-width: 306px;
   flex-shrink: 0;
-  background-color: #ffffff;
-  border-right: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+  border-right: 1px solid #dce4ed;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -2758,9 +2778,9 @@ function formatMessageTime(dateStr) {
 
 /* 1. Header */
 .queue-header-row {
-  height: 52px;
-  min-height: 52px;
-  padding: 14px 12px 10px;
+  height: 76px;
+  min-height: 76px;
+  padding: 12px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2774,12 +2794,85 @@ function formatMessageTime(dateStr) {
 }
 
 .queue-title-bold {
-  font-size: 15px;
-  font-weight: 600;
-  color: #1e293b;
+  font-size: 18px;
+  font-weight: 700;
+  color: #172b4d;
   margin: 0;
   letter-spacing: -0.01em;
 }
+
+.messenger-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.messenger-heading-icon {
+  width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center;
+  border-radius: 12px; color: #fff; background: linear-gradient(145deg, #168c78, #08745f);
+  font-size: 18px; box-shadow: 0 4px 10px rgba(8, 116, 95, .18);
+}
+.messenger-heading p { margin: 3px 0 0; color: #748399; font-size: 11px; }
+
+.messenger-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0 14px 9px;
+  border-bottom: 1px solid #e3e9ef;
+}
+.messenger-filters button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 2px 8px;
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: #718096;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .15s ease;
+}
+.messenger-filters button:hover { color: #243b53; }
+.messenger-filters button.active { color: #087858; }
+.messenger-filters button.active::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 12%;
+  right: 12%;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: #168c78;
+}
+.messenger-list-label { padding: 8px 11px 6px; color: #8290a3; font-size: 9px; font-weight: 700; letter-spacing: .09em; }
+.messenger-list-empty {
+  margin: 22px 8px;
+  padding: 22px 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  text-align: center;
+  color: #8a97a8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.messenger-list-empty strong { color: #42536b; font-size: 12px; }
+.messenger-list-empty .empty-icon-box {
+  width: 42px; height: 42px; display: grid; place-items: center; margin-bottom: 3px;
+  border-radius: 14px; background: #e8f4f1; color: #168c78; font-size: 20px;
+}
+
+/* Linguagem visual própria para a comunicação interna. */
+.queue-search-row { padding: 0 14px 11px; }
+.queue-search-box { height: 40px; border-color: #dfe6ee; border-radius: 11px; background: #fff; }
+.queue-search-box:focus-within { border-color: #36a58d; box-shadow: 0 0 0 3px rgba(22, 140, 120, .1); }
+.queue-list-container { padding: 0 8px 12px; gap: 1px; }
+.queue-item-card { gap: 11px; padding: 11px 10px; border-radius: 11px; background: transparent; }
+.queue-item-card:hover { background: #edf2f7; }
+.queue-item-card.active { background: #e6f3ef !important; }
+.queue-item-card.active::before { left: -1px; width: 3px; height: 30px; background: #168c78; }
+.queue-avatar-circle { width: 42px; height: 42px; }
+.queue-unread-circle { background: #168c78; }
 
 .queue-pill-badge {
   background: #d1fae5;
@@ -3371,7 +3464,7 @@ function formatMessageTime(dateStr) {
   height: 58px;
   min-height: 58px;
   max-height: 58px;
-  padding: 0 20px;
+  padding: 0 18px;
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
   display: flex;
@@ -3402,6 +3495,8 @@ function formatMessageTime(dateStr) {
   color: #0f172a;
   margin: 0;
 }
+.chat-header-text { min-width: 0; }
+.chat-header-text .chat-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .chat-subtitle {
   font-size: 11.5px;
@@ -3619,9 +3714,9 @@ function formatMessageTime(dateStr) {
   flex-direction: column;
   min-height: 0;
   background-color: #f0f2f5;
-  background-image: url('/chat-wallpaper.svg');
-  background-repeat: repeat;
-  background-size: 420px 420px;
+  background-color: #f5f8f7;
+  background-image: linear-gradient(rgba(15, 23, 42, .025) 1px, transparent 1px), linear-gradient(90deg, rgba(15, 23, 42, .025) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
 .messages-loading {
@@ -3637,7 +3732,12 @@ function formatMessageTime(dateStr) {
 .empty-chat-state {
   margin: auto;
   text-align: center;
-  max-width: 320px;
+  max-width: 380px;
+  padding: 28px;
+  border: 1px solid #e2eae7;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .045);
   color: #64748b;
 }
 
@@ -3662,9 +3762,9 @@ function formatMessageTime(dateStr) {
 }
 
 .empty-chat-state p {
-  font-size: 12.5px;
+  font-size: 13px;
   margin: 0;
-  line-height: 1.4;
+  line-height: 1.55;
 }
 
 .messages-flow {
@@ -5825,6 +5925,11 @@ function formatMessageTime(dateStr) {
   .internal-chat-layout {
     grid-template-columns: 1fr;
   }
+  .internal-sidebar.queue-column {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
   .conversation-details-drawer {
     position: absolute;
     right: 0;
@@ -5981,17 +6086,6 @@ function formatMessageTime(dateStr) {
 
 .clickable-header-info:hover {
   background-color: #f1f5f9;
-}
-
-.header-action-btn.disabled-feature {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.header-action-btn.disabled-feature:hover {
-  background: transparent;
-  color: #64748b;
-  transform: none;
 }
 
 /* ─── Mensagens de Sistema (Avisos nos Canais) ─────────────────────────────── */

@@ -1,10 +1,11 @@
 <template>
   <div class="settings-view-grid" :class="{ standalone }" style="width:100%;">
     <!-- Coluna 1: Menu de Navegação das Configurações -->
-    <div v-if="!standalone" class="settings-nav-sidebar">
+    <div v-if="!standalone" class="settings-nav-sidebar" data-tour="guide-settings-nav">
       <div
         v-if="authStore.isAdmin || authStore.isSupervisor"
         class="settings-nav-item"
+        data-tour-context="configuracoes:conexoes"
         :class="{ active: activeTab === 'conexoes' }"
         @click="activeTab = 'conexoes'"
       >
@@ -18,6 +19,7 @@
       <div
         v-if="authStore.isAdmin || authStore.isSupervisor"
         class="settings-nav-item"
+        data-tour-context="configuracoes:geral"
         :class="{ active: activeTab === 'geral' }"
         @click="activeTab = 'geral'"
       >
@@ -31,6 +33,7 @@
       <div
         v-if="authStore.isAdmin"
         class="settings-nav-item"
+        data-tour-context="configuracoes:departamentos"
         :class="{ active: activeTab === 'departamentos' }"
         @click="activeTab = 'departamentos'"
       >
@@ -46,7 +49,7 @@
     <!-- Coluna 2: Área Principal de Configurações -->
     <div class="settings-main-form-area">
       <!-- ABA: CONEXÕES -->
-      <div v-if="activeTab === 'conexoes'" class="settings-section-card">
+      <div v-if="activeTab === 'conexoes'" class="settings-section-card" data-tour="guide-settings-content">
         <div class="settings-section-header">
           <div>
             <span class="settings-section-heading">Conexões e WhatsApp</span>
@@ -59,7 +62,7 @@
       </div>
 
       <!-- ABA 1: GERAL -->
-      <div v-else-if="activeTab === 'geral'" class="settings-section-card">
+      <div v-else-if="activeTab === 'geral'" class="settings-section-card" data-tour="setup-company">
         <div class="settings-section-header">
           <div>
             <span class="settings-section-heading">Informações da empresa</span>
@@ -83,7 +86,7 @@
       </div>
 
       <!-- ABA 2: DEPARTAMENTOS -->
-      <div v-else-if="activeTab === 'departamentos'" class="settings-section-card">
+      <div v-else-if="activeTab === 'departamentos'" class="settings-section-card" data-tour="setup-departments">
         <div class="settings-section-header">
           <div>
             <span class="settings-section-heading">Departamentos de atendimento</span>
@@ -105,6 +108,7 @@
             </tr>
           </thead>
           <tbody>
+            <tr v-if="!settingsStore.departments.length"><td colspan="5">Nenhum departamento disponível.</td></tr>
             <tr v-for="(d, index) in settingsStore.departments" :key="d.id">
               <td style="font-weight:600;">{{ d.name }}</td>
               <td>
@@ -141,7 +145,7 @@
       </div>
 
       <!-- ABA 3: CHATBOT -->
-      <div v-else-if="activeTab === 'bot'" class="settings-section-card bot-section-card">
+      <div v-else-if="activeTab === 'bot'" class="settings-section-card bot-section-card" data-tour="setup-bot">
         <!-- Cabeçalho e subnav fixos no topo ao rolar a página -->
         <div class="bot-sticky-header">
           <div class="settings-section-header">
@@ -154,11 +158,12 @@
             </button>
           </div>
 
-          <nav class="bot-subnav" role="tablist" aria-label="Seções da configuração da IA">
+          <nav class="bot-subnav" role="tablist" aria-label="Seções da configuração da IA" data-tour="guide-bot-tabs">
             <button
               v-for="section in botSections"
               :key="section.id"
               class="bot-subnav-item"
+              :data-tour-context="`configuracoes:bot:${section.id}`"
               :class="{ active: botSection === section.id }"
               type="button"
               role="tab"
@@ -414,12 +419,12 @@ const editingDepartment = ref(null)
 const reorderingDepartments = ref(false)
 
 const formGeneral = ref({
-  company_name: 'Grupo Combate',
-  cnpj: '12.345.678/0001-99'
+  company_name: '',
+  cnpj: ''
 })
 
 const defaultBotMessages = {
-  greeting_message: 'Olá, *{nome}*! 👋\n\nBem-vindo ao atendimento do *Grupo Combate*.\n\n🏢 *Com qual departamento deseja falar?*\n\n{opcoes}\n\n_Responda com o número ou o nome do departamento._',
+  greeting_message: 'Olá, *{nome}*! 👋\n\nBoas-vindas à nossa central de atendimento.\n\n🏢 *Com qual departamento deseja falar?*\n\n{opcoes}\n\n_Responda com o número ou o nome do departamento._',
   disabled_routing_message: 'Olá, *{nome}*! 👋\n\n📩 Recebemos sua mensagem e encaminhamos seu atendimento para *{departamento}*.\n\n_Aguarde um momento. Um de nossos atendentes responderá em breve._',
   fallback_routing_message: '🔄 *Atendimento encaminhado*\n\n{nome}, para agilizar seu atendimento, direcionamos sua conversa para *{departamento}*.\n\n_Um atendente responderá em breve._',
   human_handoff_message: '👤 *Atendimento humano solicitado*\n\nEntendido, {nome}! Encaminhamos sua conversa para *{departamento}*.\n\n_Um atendente continuará o atendimento._',

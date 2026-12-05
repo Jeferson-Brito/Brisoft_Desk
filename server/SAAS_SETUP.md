@@ -1,0 +1,13 @@
+# Preparar cadastro SaaS e login Google
+
+O primeiro cadastro cria um workspace e torna essa pessoa administradora. O guia inicial aparece para esse novo workspace; o botão **Ajuda** no topo permite abrir o guia novamente.
+
+O cadastro e o login Google ficam desativados por padrão. Para preparar o Supabase:
+
+1. Faça backup do banco e revise `migrations/20261205_saas_tenants.sql` com o schema atual.
+2. Execute a migração no SQL Editor do projeto Supabase.
+3. No Supabase Auth, habilite Google e configure as credenciais OAuth do Google Cloud. Cadastre a URL do cliente seguida de `/auth/callback` como redirect permitido, por exemplo `http://localhost:3000/auth/callback`.
+4. Configure `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` no servidor. Mantenha a chave `service_role` somente no servidor.
+5. Depois de validar a implantação, defina `SAAS_TENANCY_ENABLED=true` e reinicie.
+
+Não habilite o modo SaaS antes da migração: o cadastro permanece bloqueado enquanto essa chave estiver desligada. Antes de vender acesso a várias empresas, ainda é necessário concluir e validar o isolamento de sessões/conexões do WhatsApp, arquivos de mídia e tarefas em segundo plano, que atualmente partem de serviços compartilhados.

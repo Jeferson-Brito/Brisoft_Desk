@@ -33,9 +33,9 @@ test('handleAccountDisconnected aceita motivos manual_disconnect e device_logout
 test('makeInitials gera iniciais limpas e não quebra com emojis nem gera surrogates inválidos', () => {
   const { makeInitials } = ticketService._test;
   
-  // Grupo com emoji como #soucombatente 🛡️
-  const initialsCombatente = makeInitials('#soucombatente 🛡️');
-  assert.equal(initialsCombatente, 'SO');
+  // Grupo com emoji como #equipe 🛡️
+  const initialsHashtag = makeInitials('#equipe 🛡️');
+  assert.equal(initialsHashtag, 'EQ');
   
   // Grupo com emoji no início
   const initialsShield = makeInitials('🛡️ Suporte Técnico');
@@ -46,8 +46,8 @@ test('makeInitials gera iniciais limpas e não quebra com emojis nem gera surrog
   assert.equal(initialsEmojiOnly, '🛡️');
 
   // Serialização JSON nunca deve falhar ou conter surrogates soltos
-  const json = JSON.stringify({ initials: initialsCombatente, emojiInitials: initialsEmojiOnly });
-  assert.ok(json.includes('SO'));
+  const json = JSON.stringify({ initials: initialsHashtag, emojiInitials: initialsEmojiOnly });
+  assert.ok(json.includes('EQ'));
 });
 
 test('handleAccountDisconnected preserva o timestamp original de desconexão em chamadas repetidas (evita reset em loops de reconexão)', async () => {

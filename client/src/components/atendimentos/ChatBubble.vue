@@ -155,7 +155,7 @@
       </div>
 
       <!-- Texto / Legenda -->
-      <div v-if="displayText" style="white-space:pre-wrap;">{{ displayText }}</div>
+      <div v-if="displayText" class="message-body">{{ displayText }}</div>
       <div class="chat-bubble-time">{{ displayTime }}</div>
     </div>
     </div>
@@ -309,7 +309,7 @@
       </div>
 
       <!-- Texto / Legenda -->
-      <div v-if="displayText" style="white-space:pre-wrap;">{{ displayText }}</div>
+      <div v-if="displayText" class="message-body">{{ displayText }}</div>
       <div class="chat-bubble-time">
         {{ displayTime }}
         <span v-if="msg.edited_at && !isDeleted" class="edited-label">editada</span>
@@ -863,6 +863,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.message-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; font-weight: 400; }
 .initial-avatar { overflow: hidden; }
 .initial-avatar img { width: 100%; height: 100%; object-fit: cover; }
 

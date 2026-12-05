@@ -20,6 +20,7 @@
       <!-- Aba: Atendimentos (Central de WhatsApp) -->
       <div
         class="topbar-nav-pill"
+        data-tour-context="atendimentos:fila"
         :class="{ active: ui.activeChatModuleTab === 'atendimentos' }"
         title="Fila de Atendimento do WhatsApp"
         @click="ui.setChatModuleTab('atendimentos')"
@@ -32,6 +33,7 @@
       <!-- Aba: Conversas Internas (Chat da Equipe) -->
       <div
         class="topbar-nav-pill"
+        data-tour-context="conversas-internas"
         :class="{ active: ui.activeChatModuleTab === 'conversas_internas' }"
         title="Chat Interno da Equipe (Conversas internas)"
         @click="ui.setChatModuleTab('conversas_internas')"
@@ -54,10 +56,32 @@
         <span class="pill-icon-box"><i class="ri-megaphone-line"></i></span>
         <span>Campanhas</span>
       </div>
+      <button class="topbar-nav-pill more-trigger" type="button" popovertarget="other-modules">
+        Mais <i class="ri-arrow-down-s-line" aria-hidden="true"></i>
+      </button>
+      <div id="other-modules" popover class="more-modules">
+        <button type="button" disabled>Chatbot</button>
+        <button type="button" disabled>Campanhas</button>
+      </div>
     </div>
 
     <!-- Área Direita: Indicador de Usuários Online com Avatar Stack + Botão Novo Atendimento -->
     <div class="topbar-right">
+      <div class="help-menu-wrapper" ref="helpMenuRef">
+        <button type="button" class="topbar-help-btn" title="Ajuda e tutoriais" aria-label="Ajuda e tutoriais" :aria-expanded="showHelpMenu" @click="showHelpMenu = !showHelpMenu">
+          <i class="ri-question-line" aria-hidden="true"></i><span>Ajuda</span>
+        </button>
+        <Transition name="dropdown-pop">
+          <div v-if="showHelpMenu" class="help-menu-popover" role="menu">
+            <button type="button" role="menuitem" @click="replayCurrentTour">
+              <i class="ri-focus-3-line"></i><span><strong>Guia desta tela</strong><small>Veja o que você pode fazer nesta aba.</small></span>
+            </button>
+            <button v-if="auth.isAdmin" type="button" role="menuitem" @click="replaySetupTour">
+              <i class="ri-building-4-line"></i><span><strong>Preparar empresa</strong><small>Revise empresa, chatbot, WhatsApp e equipe.</small></span>
+            </button>
+          </div>
+        </Transition>
+      </div>
       <!-- Indicador com Stack de Avatares -->
       <div class="online-users-wrapper" ref="onlineUsersDropdownRef">
         <button
@@ -256,8 +280,10 @@ const internalChat = useInternalChatStore()
 const topbarRef = ref(null)
 const onlineUsersDropdownRef = ref(null)
 const userMenuDropdownRef = ref(null)
+const helpMenuRef = ref(null)
 const showOnlineUsersList = ref(false)
 const showUserMenu = ref(false)
+const showHelpMenu = ref(false)
 
 // ─── Identificação do Módulo Ativo ──────────────────────────────────────────
 const currentModule = computed(() => {
@@ -327,6 +353,20 @@ function toggleOnlineUsersList() {
   showOnlineUsersList.value = !showOnlineUsersList.value
 }
 
+function startOnboardingTour() {
+  window.dispatchEvent(new CustomEvent('brisoft:tour:replay-current'))
+}
+
+function replayCurrentTour() {
+  showHelpMenu.value = false
+  startOnboardingTour()
+}
+
+function replaySetupTour() {
+  showHelpMenu.value = false
+  window.dispatchEvent(new CustomEvent('brisoft:onboarding:start'))
+}
+
 function formatRole(role) {
   if (!role) return 'Atendente'
   const str = String(role).trim()
@@ -393,12 +433,16 @@ function handleDocumentClick(e) {
   if (userMenuDropdownRef.value && !userMenuDropdownRef.value.contains(e.target)) {
     showUserMenu.value = false
   }
+  if (helpMenuRef.value && !helpMenuRef.value.contains(e.target)) {
+    showHelpMenu.value = false
+  }
 }
 
 function handleEscKey(e) {
   if (e.key === 'Escape') {
     showOnlineUsersList.value = false
     showUserMenu.value = false
+    showHelpMenu.value = false
   }
 }
 
@@ -453,6 +497,30 @@ onUnmounted(() => {
   -ms-overflow-style: none;
   min-width: 0;
   flex: 1;
+}
+
+.topbar-bitrix { container: topbar / inline-size; }
+.topbar-tabs-track .more-trigger { display: none; }
+.more-modules {
+  position: fixed;
+  inset: auto;
+  margin: 4px 0 0;
+  padding: 6px;
+  border: 1px solid #d6e2df;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 6px 20px #102b201a;
+  top: anchor(bottom);
+  left: anchor(left);
+  position-anchor: --more-modules;
+}
+.more-modules button { display: block; padding: 8px 12px; background: transparent; border: 0; color: #64748b; }
+@container topbar (max-width: 950px) {
+  .topbar-tabs-track > .disabled-pill { display: none; }
+  .topbar-tabs-track .more-trigger { display: inline-flex; anchor-name: --more-modules; }
+}
+@container topbar (max-width: 750px) {
+  .topbar-tabs-track .topbar-nav-pill { padding-inline: 7px; gap: 4px; }
 }
 
 .topbar-tabs-track::-webkit-scrollbar {
@@ -572,6 +640,33 @@ onUnmounted(() => {
   margin-left: auto; /* Garante que fique SEMPRE alinhado na extrema direita */
   flex-shrink: 0;
 }
+
+.topbar-help-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--text-secondary, #475569);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.topbar-help-btn:hover { background: #f8fafc; color: #0f766e; border-color: #99f6e4; }
+.topbar-help-btn i { font-size: 16px; }
+@media (max-width: 600px) { .topbar-help-btn span { display: none; } .topbar-help-btn { padding: 8px; } }
+.help-menu-wrapper { position:relative; display:inline-flex; }
+.help-menu-popover { position:absolute; top:calc(100% + 9px); right:0; z-index:1200; width:min(290px,calc(100vw - 24px)); padding:6px; border:1px solid #e2e8f0; border-radius:12px; background:#fff; box-shadow:0 16px 40px rgba(15,23,42,.16); }
+.help-menu-popover button { display:flex; align-items:flex-start; gap:10px; width:100%; padding:10px; border:0; border-radius:8px; background:transparent; color:#334155; text-align:left; cursor:pointer; }
+.help-menu-popover button:hover { background:#f8fafc; }
+.help-menu-popover button>i { margin-top:2px; color:#059669; font-size:17px; }
+.help-menu-popover span { display:grid; gap:3px; }
+.help-menu-popover strong { font-size:12px; }
+.help-menu-popover small { color:#64748b; font-size:10px; line-height:1.4; }
 
 .online-users-wrapper {
   position: relative;

@@ -1,5 +1,5 @@
 <template>
-  <div class="chat-column">
+  <div class="chat-column" data-tour="guide-ticket-chat">
     <!-- Header do Chat estilo Image 2 -->
     <div v-if="ticket" class="chat-header">
       <!-- Lado Esquerdo: Botão Voltar + Contato (Alinhados juntos à esquerda) -->
@@ -40,7 +40,7 @@
               </span>
               <span v-else class="chat-department-line">
                 <i class="ri-map-pin-line"></i>
-                <span>Monitorando 24h</span>
+                <span>Sem departamento</span>
               </span>
             </div>
           </div>
@@ -192,7 +192,7 @@
     <!-- Mensagens do Chat -->
     <div class="chat-messages-container" id="chatMessagesBox" ref="msgBoxRef">
       <!-- Empty state com animação moderna quando nenhum chat está aberto -->
-      <EmptyChatAnimation v-if="!ticket" />
+      <EmptyChatAnimation v-if="!ticket" :has-tickets="ticketStore.visibleTickets.some(item => item.status !== 'finalizado')" />
 
       <!-- Histórico de Mensagens agrupado por data com Sticky Header do WhatsApp -->
       <div v-else-if="ticketStore.isLoadingMessages(ticket.id) && visibleMessages.length === 0" class="conversation-loading">

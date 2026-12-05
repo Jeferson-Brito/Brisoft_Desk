@@ -54,16 +54,6 @@ const appTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
   minute: '2-digit',
   hourCycle: 'h23'
 });
-const DEFAULT_DEPARTMENTS = Object.freeze([
-  { id: '1', name: 'B3 Eletrônica' },
-  { id: '2', name: 'Comercial' },
-  { id: '3', name: 'Comercial eletrônica' },
-  { id: '4', name: 'Financeiro' },
-  { id: '5', name: 'Operacional' },
-  { id: '6', name: 'Recursos Humanos' },
-  { id: '7', name: 'Suporte Técnico' },
-  { id: '8', name: 'Suprimentos' }
-]);
 let departmentCache = null;
 let departmentCacheExpiresAt = 0;
 let departmentLoadPromise = null;
@@ -355,9 +345,9 @@ async function getCachedDepartments() {
           error = fallback.error;
         }
         if (error) throw error;
-        return data?.length ? data : [...DEFAULT_DEPARTMENTS];
+        return data || [];
       } catch (_) {
-        return [...DEFAULT_DEPARTMENTS];
+        return [];
       }
     })();
   }

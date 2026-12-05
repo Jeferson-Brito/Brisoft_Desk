@@ -9,9 +9,11 @@
 
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { supabase, isSupabaseConfigured } = require('../config/supabase');
+const { supabase, rawSupabase, publicAuthClient, isSupabaseConfigured, isSaasTenancyEnabled } = require('../config/supabase');
 const { enrichUserAccess } = require('../services/access-control.service');
 const userCargoService = require('../services/user-cargo.service');
+const { LEGACY_COMPANY_ID, runWithTenant } = require('../services/tenant-context');
+const { randomUUID } = require('node:crypto');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES = '24h';
@@ -34,7 +36,7 @@ function sanitizePhone(val) {
 // É mantido apenas enquanto o processo vive.
 // Assim que você criar seu admin definitivo e excluir este, ele desaparece.
 let _tempAdminHash = null;
-const TEMP_ADMIN_EMAIL = process.env.BOOTSTRAP_ADMIN_EMAIL || 'admin@combate.com.br';
+const TEMP_ADMIN_EMAIL = process.env.BOOTSTRAP_ADMIN_EMAIL || 'admin@empresa.com';
 const TEMP_ADMIN_ID = '__temp_admin__';
 
 // Inicializa o hash do admin temporário de forma assíncrona no startup
@@ -60,6 +62,8 @@ async function checkTempAdmin(email, password) {
     email: TEMP_ADMIN_EMAIL,
     role: 'Administrador',
     is_temporary: true,
+    company_id: LEGACY_COMPANY_ID,
+    onboarding_completed_at: new Date().toISOString(),
     avatar_url: null,
     department_id: null,
   };
@@ -75,11 +79,126 @@ function isTempAdminActive() {
   return !!_tempAdminHash;
 }
 
+function normalizeCompanyName(value) {
+  return String(value || '').trim().replace(/\s+/g, ' ').slice(0, 160);
+}
+
+function companySlug(value) {
+  const base = String(value || 'empresa')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+    .slice(0, 80) || 'empresa';
+  return `${base}-${randomUUID().slice(0, 8)}`;
+}
+
+async function buildAppSession(user) {
+  const department_name = user.departments?.name || null;
+  const department_color = user.departments?.color || null;
+  const resolved = user.company_id
+    ? await runWithTenant(user, () => enrichUserAccess({ ...user, department_name, department_color }))
+    : await enrichUserAccess({ ...user, department_name, department_color });
+  const { password_hash, ...publicUser } = user;
+  Object.assign(publicUser, resolved, { department_name, department_color });
+  if (user.company_id) await runWithTenant(user, () => userCargoService.enrichUserWithCargo(publicUser));
+  else await userCargoService.enrichUserWithCargo(publicUser);
+  const token = jwt.sign({
+    id: user.id, email: user.email, name: user.name, role: user.role,
+    company_id: user.company_id, is_temporary: !!user.is_temporary,
+    department_id: user.department_id, department_name
+  }, JWT_SECRET, { expiresIn: JWT_EXPIRES });
+  return { token, user: publicUser };
+}
+
 // ==========================================================================
 // CONTROLLER
 // ==========================================================================
 
 class AuthController {
+
+  /**
+   * POST /api/auth/sso
+   * Exchanges a verified Supabase Auth session for the application's scoped JWT.
+   * A first user creates one isolated company workspace and becomes its admin.
+   */
+  async sso(req, res) {
+    if (!isSaasTenancyEnabled()) {
+      return res.status(503).json({ success: false, error: 'Cadastro SaaS ainda não está habilitado. Aplique a migração de isolamento primeiro.' });
+    }
+    if (!isSupabaseConfigured() || !rawSupabase) {
+      return res.status(503).json({ success: false, error: 'Cadastro indisponível: Supabase não configurado.' });
+    }
+    const accessToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    if (!accessToken) return res.status(401).json({ success: false, error: 'Sessão do provedor ausente.' });
+
+    try {
+      const { data: authData, error: authError } = await rawSupabase.auth.getUser(accessToken);
+      const identity = authData?.user;
+      const email = String(identity?.email || '').trim().toLowerCase();
+      if (authError || !identity || !email || !(identity.email_confirmed_at || identity.confirmed_at)) {
+        return res.status(401).json({ success: false, error: 'Confirme seu e-mail no provedor antes de continuar.' });
+      }
+
+      let { data: user, error } = await rawSupabase.from('users')
+        .select('id, name, email, role, company_id, auth_user_id, onboarding_completed_at, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)')
+        .eq('email', email).maybeSingle();
+      if (error) throw error;
+
+      if (user) {
+        if (user.is_active === false || (user.auth_user_id && user.auth_user_id !== identity.id)) {
+          return res.status(401).json({ success: false, error: 'Não foi possível vincular esta conta.' });
+        }
+        if (!user.auth_user_id) {
+          const linked = await rawSupabase.from('users').update({ auth_user_id: identity.id }).eq('id', user.id).select('id').maybeSingle();
+          if (linked.error || !linked.data) throw linked.error || new Error('Não foi possível vincular a conta.');
+          user.auth_user_id = identity.id;
+        }
+      } else {
+        const companyName = normalizeCompanyName(req.body?.company_name || identity.user_metadata?.company_name);
+        if (companyName.length < 2) {
+          return res.json({ success: true, needs_company: true, suggested_name: identity.user_metadata?.full_name || identity.user_metadata?.name || '' });
+        }
+        const metadataName = identity.user_metadata?.full_name || identity.user_metadata?.name || '';
+        const name = String(req.body?.name || metadataName || email.split('@')[0]).trim().replace(/\s+/g, ' ').slice(0, 100);
+        if (name.length < 2) return res.status(400).json({ success: false, error: 'Informe seu nome.' });
+
+        const { data: company, error: companyError } = await rawSupabase.from('companies')
+          .insert({ name: companyName, slug: companySlug(companyName) }).select('id, name').single();
+        if (companyError || !company) throw companyError || new Error('Não foi possível criar a empresa.');
+
+        const created = await rawSupabase.from('users').insert({
+          company_id: company.id,
+          auth_user_id: identity.id,
+          name,
+          email,
+          password_hash: null,
+          role: 'Administrador',
+          is_active: true,
+          is_temporary: false,
+          status: 'online',
+          onboarding_completed_at: null
+        }).select('id, name, email, role, company_id, auth_user_id, onboarding_completed_at, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)').single();
+        if (created.error || !created.data) {
+          await rawSupabase.from('companies').delete().eq('id', company.id);
+          throw created.error || new Error('Não foi possível criar o usuário.');
+        }
+        user = created.data;
+      }
+
+      const session = await buildAppSession(user);
+      const { clearLoginAttempts } = require('../middleware/auth.middleware');
+      clearLoginAttempts(req);
+      return res.json({ success: true, ...session });
+    } catch (err) {
+      console.error('Erro ao provisionar conta:', err?.message || err);
+      return res.status(500).json({ success: false, error: 'Não foi possível preparar sua conta. Tente novamente.' });
+    }
+  }
+
+  publicAuthConfig(req, res) {
+    const { url, anonKey } = require('../config/supabase').getPublicAuthConfig();
+    const enabled = isSaasTenancyEnabled() && Boolean(url && anonKey);
+    return res.json({ success: true, enabled, url: enabled ? url : null, anonKey: enabled ? anonKey : null });
+  }
 
   /**
    * POST /api/auth/login
@@ -97,7 +216,7 @@ class AuthController {
       const tempAdmin = await checkTempAdmin(email, password);
       if (tempAdmin) {
         const token = jwt.sign(
-          { id: tempAdmin.id, email: tempAdmin.email, name: tempAdmin.name, role: tempAdmin.role, is_temporary: true },
+          { id: tempAdmin.id, email: tempAdmin.email, name: tempAdmin.name, role: tempAdmin.role, is_temporary: true, company_id: LEGACY_COMPANY_ID },
           JWT_SECRET,
           { expiresIn: JWT_EXPIRES }
         );
@@ -111,9 +230,12 @@ class AuthController {
         return res.status(401).json({ success: false, error: 'Credenciais inválidas.' });
       }
 
-      const { data: users, error } = await supabase
+      const userColumns = isSaasTenancyEnabled()
+        ? 'id, name, email, role, company_id, auth_user_id, onboarding_completed_at, department_id, avatar_url, password_hash, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)'
+        : 'id, name, email, role, department_id, avatar_url, password_hash, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)';
+      const { data: users, error } = await rawSupabase
         .from('users')
-        .select('id, name, email, role, department_id, avatar_url, password_hash, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)')
+        .select(userColumns)
         .eq('email', email.toLowerCase())
         .eq('is_active', true)
         .limit(1);
@@ -125,12 +247,20 @@ class AuthController {
 
       const user = users[0];
 
-      if (!user.password_hash) {
-        return res.status(401).json({ success: false, error: 'Credenciais inválidas.' });
-      }
-
-      const passwordMatch = await bcrypt.compare(password, user.password_hash);
-      if (!passwordMatch) {
+      if (user.password_hash) {
+        const passwordMatch = await bcrypt.compare(password, user.password_hash);
+        if (!passwordMatch) return res.status(401).json({ success: false, error: 'Credenciais inválidas.' });
+      } else if (isSaasTenancyEnabled() && publicAuthClient) {
+        const { data: authData, error: authError } = await publicAuthClient.auth.signInWithPassword({ email: user.email, password });
+        if (authError || !authData?.user || (user.auth_user_id && user.auth_user_id !== authData.user.id)) {
+          return res.status(401).json({ success: false, error: 'Credenciais inválidas.' });
+        }
+        if (!user.auth_user_id) {
+          const linked = await rawSupabase.from('users').update({ auth_user_id: authData.user.id }).eq('id', user.id);
+          if (linked.error) throw linked.error;
+          user.auth_user_id = authData.user.id;
+        }
+      } else {
         return res.status(401).json({ success: false, error: 'Credenciais inválidas.' });
       }
 
@@ -139,17 +269,10 @@ class AuthController {
 
       user.phone = sanitizePhone(user.phone);
 
-      const userWithAccess = await enrichUserAccess({ ...user, department_name, department_color });
-      const token = jwt.sign(
-        { id: user.id, email: user.email, name: user.name, role: user.role, is_temporary: !!user.is_temporary, department_id: user.department_id, department_name },
-        JWT_SECRET,
-        { expiresIn: JWT_EXPIRES }
-      );
+      const { token, user: userWithAccess } = await buildAppSession({ ...user, department_name, department_color });
 
       // Retorna os dados do usuário sem o hash da senha
-      const { password_hash, ...userPublic } = user;
-      Object.assign(userPublic, userWithAccess, { department_name, department_color, phone: user.phone });
-      await userCargoService.enrichUserWithCargo(userPublic);
+      const userPublic = { ...userWithAccess, department_name, department_color, phone: user.phone };
       const { clearLoginAttempts } = require('../middleware/auth.middleware');
       clearLoginAttempts(req);
       return res.json({ success: true, token, user: userPublic });
@@ -177,6 +300,8 @@ class AuthController {
           email: TEMP_ADMIN_EMAIL,
           role: 'Administrador',
           is_temporary: true,
+          company_id: LEGACY_COMPANY_ID,
+          onboarding_completed_at: new Date().toISOString(),
           avatar_url: null,
           department_id: null,
           department_name: null,
@@ -188,9 +313,12 @@ class AuthController {
     try {
       if (!isSupabaseConfigured()) return res.status(503).json({ success: false, error: 'Banco de dados indisponível.' });
 
+      const meColumns = isSaasTenancyEnabled()
+        ? 'id, name, email, role, company_id, auth_user_id, onboarding_completed_at, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)'
+        : 'id, name, email, role, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)';
       const { data, error } = await supabase
         .from('users')
-        .select('id, name, email, role, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)')
+        .select(meColumns)
         .eq('id', id)
         .single();
 
@@ -217,6 +345,15 @@ class AuthController {
       console.error('Erro ao buscar usuário:', err.message);
       return res.status(401).json({ success: false, error: 'Não foi possível validar a sessão.' });
     }
+  }
+
+  async completeOnboarding(req, res) {
+    if (!isSaasTenancyEnabled()) return res.status(503).json({ success: false, error: 'Onboarding persistente depende da migração SaaS.' });
+    if (req.user.is_temporary) return res.json({ success: true, completed_at: new Date().toISOString() });
+    const completedAt = new Date().toISOString();
+    const { error } = await supabase.from('users').update({ onboarding_completed_at: completedAt }).eq('id', req.user.id);
+    if (error) return res.status(500).json({ success: false, error: 'Não foi possível salvar o progresso.' });
+    return res.json({ success: true, completed_at: completedAt });
   }
 
   /** PUT /api/auth/profile — o e-mail de login nunca é alterado aqui. */
@@ -275,9 +412,12 @@ class AuthController {
         const { stampCredentialsChanged } = require('../middleware/auth.middleware');
         await stampCredentialsChanged(id);
       }
+      const refreshedColumns = isSaasTenancyEnabled()
+        ? 'id, name, email, role, company_id, auth_user_id, onboarding_completed_at, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)'
+        : 'id, name, email, role, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)';
       const { data: refreshed, error: readError } = await supabase
         .from('users')
-        .select('id, name, email, role, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)')
+        .select(refreshedColumns)
         .eq('id', id)
         .single();
       if (readError || !refreshed) throw readError || new Error('Usuário não encontrado.');
@@ -287,7 +427,7 @@ class AuthController {
       const publicUser = await enrichUserAccess(refreshed);
       await userCargoService.enrichUserWithCargo(publicUser);
       const token = jwt.sign(
-        { id: publicUser.id, email: publicUser.email, name: publicUser.name, role: publicUser.role, cargo: publicUser.cargo, is_temporary: false, department_id: publicUser.department_id, department_name: publicUser.department_name },
+        { id: publicUser.id, email: publicUser.email, name: publicUser.name, role: publicUser.role, cargo: publicUser.cargo, company_id: publicUser.company_id, is_temporary: false, department_id: publicUser.department_id, department_name: publicUser.department_name },
         JWT_SECRET,
         { expiresIn: JWT_EXPIRES }
       );

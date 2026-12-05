@@ -38,7 +38,7 @@
       </div>
     </section>
 
-    <section class="connection-card">
+    <section class="connection-card" data-tour="setup-whatsapp">
       <div class="connection-summary" style="cursor:default;">
         <span class="connection-icon whatsapp"><i class="fa-brands fa-whatsapp"></i></span>
         <span style="flex:1;">

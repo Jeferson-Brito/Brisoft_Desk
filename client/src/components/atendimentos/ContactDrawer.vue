@@ -1,5 +1,5 @@
 <template>
-  <div class="details-column" id="contactDetailsCol">
+  <div class="details-column" id="contactDetailsCol" data-tour="guide-ticket-details">
     <!-- Header com gradiente verde -->
     <div class="details-header">
       <div class="details-header-left">

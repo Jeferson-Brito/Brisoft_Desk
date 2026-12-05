@@ -11,6 +11,7 @@
     >
       <!-- Coluna 1: Fila de Atendimentos (Aguardando / Em atendimento) -->
       <QueueList
+        :initial-department="typeof route.query.department === 'string' ? route.query.department : ''"
         @ticket-selected="onTicketSelected"
       />
 
@@ -213,7 +214,13 @@ onMounted(async () => {
     ? (sessionStorage.getItem('brifdesk_open_ticket_id') || null)
     : null
 
-  const targetTicketId = route.query?.ticketId || persistedTicketId
+  const openWaitingQueue = route.query.queue === 'aguardando'
+  if (openWaitingQueue) {
+    ui.setChatModuleTab('atendimentos')
+    ticketStore.minimizeActiveTicket({ clearPersisted: true })
+    ticketStore.setQueueTab('aguardando')
+  }
+  const targetTicketId = openWaitingQueue ? null : route.query?.ticketId || persistedTicketId
 
   refreshTimer = setInterval(syncLiveData, 30000)
   document.addEventListener('visibilitychange', syncLiveData)

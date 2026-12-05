@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const { supabase, isSupabaseConfigured } = require('../config/supabase');
 
 const BOT_CONFIG_CACHE_TTL_MS = 60 * 1000;
@@ -33,7 +34,7 @@ const DEFAULT_BOT_CONFIG = Object.freeze({
   human_handoff_keywords: 'atendente,humano,pessoa,falar com alguém,falar com alguem',
   cancel_keywords: 'cancelar,encerrar,sair,parar,desistir,finalizar,0,0️⃣,cancelar atendimento,encerrar atendimento,nao quero mais,não quero mais',
   restart_service_keywords: 'menu,novo atendimento,outro departamento,mudar departamento,falar com outro setor,falar com outro departamento',
-  greeting_message: 'Olá, *{nome}*! 👋\n\nBem-vindo ao atendimento do *Grupo Combate*.\n\n🏢 *Com qual departamento deseja falar?*\n\n{opcoes}\n\n_Responda com o número ou o nome do departamento._',
+  greeting_message: 'Olá, *{nome}*! 👋\n\nBoas-vindas à nossa central de atendimento.\n\n🏢 *Com qual departamento deseja falar?*\n\n{opcoes}\n\n_Responda com o número ou o nome do departamento._',
   disabled_routing_message: 'Olá, *{nome}*! 👋\n\n📩 Recebemos sua mensagem e encaminhamos seu atendimento para *{departamento}*.\n\n_Aguarde um momento. Um de nossos atendentes responderá em breve._',
   fallback_routing_message: '🔄 *Atendimento encaminhado*\n\n{nome}, para agilizar seu atendimento, direcionamos sua conversa para *{departamento}*.\n\n_Um atendente responderá em breve._',
   human_handoff_message: '👤 *Atendimento humano solicitado*\n\nEntendido, {nome}! Encaminhamos sua conversa para *{departamento}*.\n\n_Um atendente continuará o atendimento._',
@@ -51,6 +52,12 @@ const DEFAULT_BOT_CONFIG = Object.freeze({
   rating_request_message: '✅ *Atendimento encerrado*\n\n{nome}, como você avalia o atendimento recebido?\n\n1️⃣  Muito insatisfeito\n2️⃣  Insatisfeito\n3️⃣  Regular\n4️⃣  Satisfeito\n5️⃣  Muito satisfeito\n\n_Responda apenas com um número de 1 a 5._',
   rating_thank_you_message: 'Obrigado pela sua avaliação, *{nome}*! {estrelas}\n\n_Sua opinião é muito importante para melhorarmos nosso atendimento._'
 });
+
+// Identifica exatamente as duas saudações distribuídas em versões antigas.
+const retiredGreetingHashes = new Set([
+  '22ee25359b36044a27d04960847153c32530bdbf21b4da82aba3d0e5ac943271',
+  '91e408bbf7517d741345fc5b08360dd80022520eb783d1f4ae9e495040f57175'
+]);
 
 const LEGACY_DEFAULT_MESSAGES = Object.freeze({
   greeting_message: 'Olá, {nome}! Bem-vindo à nossa central de atendimento.\n\nCom qual departamento deseja falar?\n\n{opcoes}\n\nResponda com o número ou nome do departamento.',
@@ -73,7 +80,6 @@ const LEGACY_DEFAULT_MESSAGES = Object.freeze({
 });
 
 const LEGACY_FORMATTED_MESSAGE_VARIANTS = Object.freeze({
-  greeting_message: 'Olá, *{nome}*! Bem-vindo ao atendimento do Grupo Combate.\n\nCom qual departamento deseja falar?\n\n{opcoes}\n\nResponda com o número ou nome do departamento.',
   disabled_routing_message: 'Olá, *{nome}*! Recebemos sua mensagem e encaminhamos seu atendimento para *{departamento}*. Aguarde um de nossos atendentes.',
   fallback_routing_message: 'Para agilizar seu atendimento, encaminhei sua conversa para *{departamento}*. Um atendente responderá em breve.',
   human_handoff_message: 'Entendido! Encaminhei sua conversa para *{departamento}*. Um atendente continuará o atendimento.',
@@ -118,7 +124,7 @@ function normalizeBotConfig(value = {}) {
   for (const field of MESSAGE_FIELDS) {
     if (typeof source[field] === 'string') {
       const savedMessage = source[field].slice(0, 4000);
-      const isKnownLegacyMessage = savedMessage === LEGACY_DEFAULT_MESSAGES[field] || savedMessage === LEGACY_FORMATTED_MESSAGE_VARIANTS[field];
+      const isKnownLegacyMessage = (field === 'greeting_message' && retiredGreetingHashes.has(createHash('sha256').update(savedMessage).digest('hex'))) || savedMessage === LEGACY_DEFAULT_MESSAGES[field] || savedMessage === LEGACY_FORMATTED_MESSAGE_VARIANTS[field];
       config[field] = isKnownLegacyMessage ? DEFAULT_BOT_CONFIG[field] : savedMessage;
     }
   }
@@ -158,7 +164,7 @@ async function getBotConfig() {
       const config = normalizeBotConfig(data?.value);
       if (!data?.value?.greeting_message) {
         const legacy = await supabase.from('system_settings').select('value').eq('key', 'bot_greeting').maybeSingle();
-        if (!legacy.error && typeof legacy.data?.value === 'string') config.greeting_message = legacy.data.value;
+        if (!legacy.error && typeof legacy.data?.value === 'string') config.greeting_message = normalizeBotConfig({ greeting_message: legacy.data.value }).greeting_message;
       }
       return config;
     })();

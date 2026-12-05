@@ -2,8 +2,8 @@
   <div class="table-view-layout" style="width:100%;">
 <!-- Clientes View - v2 -->
     <!-- Toolbar -->
-    <div class="table-toolbar">
-      <div class="table-toolbar-left">
+    <div class="table-toolbar" data-tour="guide-contacts-purpose">
+      <div class="table-toolbar-left" data-tour="guide-contacts-toolbar">
         <div class="search-input-wrap contacts-search">
           <i class="fa-solid fa-magnifying-glass"></i>
           <input v-model="searchTerm" type="text" :placeholder="activeContactTab === 'employees' ? 'Buscar funcionário...' : 'Buscar cliente...'" />
@@ -25,18 +25,18 @@
       </div>
     </div>
 
-    <div class="contacts-tabs-bar">
-      <button :class="{ active: activeContactTab === 'customers' }" @click="activeContactTab = 'customers'">
+    <div class="contacts-tabs-bar" data-tour="guide-contacts-tabs">
+      <button data-tour-context="contatos:customers" :class="{ active: activeContactTab === 'customers' }" @click="activeContactTab = 'customers'">
         <i class="fa-solid fa-user-group"></i> Clientes <span>{{ customerCount }}</span>
       </button>
-      <button :class="{ active: activeContactTab === 'employees' }" @click="activeContactTab = 'employees'">
+      <button data-tour-context="contatos:employees" :class="{ active: activeContactTab === 'employees' }" @click="activeContactTab = 'employees'">
         <i class="fa-solid fa-id-badge"></i> Funcionários <span>{{ employeeCount }}</span>
       </button>
       <small v-if="importSummary">{{ importSummary }}</small>
     </div>
 
     <!-- Tabela -->
-    <div class="table-content-area">
+    <div class="table-content-area" data-tour="guide-contacts-table">
       <div class="table-card-container">
         <div class="table-scroll-wrap">
           <div v-if="errorMsg" class="clientes-error">

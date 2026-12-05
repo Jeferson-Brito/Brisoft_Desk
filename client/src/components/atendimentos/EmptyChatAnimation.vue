@@ -1,7 +1,6 @@
 <template>
-  <div class="empty-chat-motion-stage" aria-label="Aguardando seleção de atendimento">
-    <!-- Efeito de Fundo: Círculos Concêntricos de Radar / Pulso -->
-    <div class="pulse-stage">
+  <section class="empty-chat">
+    <div v-if="!hasTickets" class="pulse-stage" aria-hidden="true">
       <div class="pulse-ring ring-1"></div>
       <div class="pulse-ring ring-2"></div>
       <div class="pulse-ring ring-3"></div>
@@ -46,47 +45,41 @@
         <span class="pulse-dot"></span>
       </div>
     </div>
-
-    <!-- Texto Informativo Elegante -->
-    <div class="empty-chat-caption">
-      <div class="status-live-chip">
-        <span class="live-dot"></span>
-        <span>Pronto para Atendimento</span>
-      </div>
-      <h3 class="empty-chat-title">Nenhuma conversa selecionada</h3>
-      <p class="empty-chat-desc">
-        Selecione um cliente na <strong>Fila de Atendimento</strong> ao lado para conversar em tempo real.
-      </p>
-    </div>
-  </div>
+    <i v-else class="ri-customer-service-2-line empty-chat-icon" aria-hidden="true"></i>
+    <h3>{{ hasTickets ? 'Selecione uma conversa' : 'Nenhum atendimento na fila' }}</h3>
+    <p v-if="hasTickets">Escolha um atendimento na lista ao lado para abrir a conversa.</p>
+    <p v-else>Os novos atendimentos aparecerão aqui. Para iniciar uma conversa, clique em <strong>Novo atendimento</strong>.</p>
+  </section>
 </template>
 
 <script setup>
-// Componente puramente animado de espera
+defineProps({ hasTickets: Boolean })
 </script>
 
 <style scoped>
-.empty-chat-motion-stage {
+.empty-chat {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 32px 24px;
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-  user-select: none;
-  animation: fadeInStage 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-  overflow: hidden;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 24px;
+  text-align: center;
 }
-
-@keyframes fadeInStage {
-  from { opacity: 0; transform: scale(0.97); }
-  to { opacity: 1; transform: scale(1); }
+.empty-chat-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 16px;
+  border: 1px solid #a7e5ce;
+  border-radius: 18px;
+  background: #e9f8f1;
+  color: #087858;
+  font-size: 26px;
 }
-
-/* ─── Palco de Pulso e Balões Flutuantes ────────────────────────────────── */
+.empty-chat h3 { margin: 0; font-size: 17px; font-weight: 600; color: #1e293b; }
+.empty-chat p { max-width: 36ch; margin: 8px 0 0; font-size: 14px; line-height: 1.55; color: #526173; }
+.empty-chat strong { font-weight: 600; }
 .pulse-stage {
   position: relative;
   width: 240px;
@@ -359,59 +352,7 @@
   border: 1.5px solid #ffffff;
 }
 
-/* ─── Textos Descritivos Modernos ────────────────────────────────────────── */
-.empty-chat-caption {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  max-width: 340px;
-}
-
-.status-live-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: #f0fdf4;
-  color: #166534;
-  border: 1px solid #bbf7d0;
-  padding: 4px 12px;
-  border-radius: 20px;
-  font-size: 11px;
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-
-.live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #22c55e;
-  animation: liveBlink 1.6s infinite ease-in-out;
-}
-
-@keyframes liveBlink {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(0.85); }
-}
-
-.empty-chat-title {
-  font-family: var(--font-heading);
-  margin: 0 0 6px 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: #1e293b;
-  letter-spacing: -0.015em;
-}
-
-.empty-chat-desc {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #64748b;
-}
-
-.empty-chat-desc strong {
-  color: #334155;
+@media (prefers-reduced-motion: reduce) {
+  .pulse-stage *, .pulse-stage *::before, .pulse-stage *::after { animation: none !important; }
 }
 </style>

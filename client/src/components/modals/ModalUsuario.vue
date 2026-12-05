@@ -35,7 +35,7 @@
               </div>
               <div class="form-group">
                 <label>E-mail de Acesso *</label>
-                <input v-model="formData.email" type="email" required placeholder="joao@combate.com.br" class="form-control" />
+                <input v-model="formData.email" type="email" required placeholder="nome@empresa.com.br" class="form-control" />
               </div>
             </div>
 

@@ -16,10 +16,12 @@ services:
         generateValue: true
       - key: SUPABASE_URL
         sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      - key: ALLOWED_ORIGINS
-        sync: false
+      - key: SAAS_TENANCY_ENABLED
+        value: "false"
       - key: BOOTSTRAP_ADMIN_EMAIL
         sync: false
       - key: BOOTSTRAP_ADMIN_PASSWORD

@@ -1,13 +1,14 @@
 <template>
   <div class="table-view-layout" style="width:100%;">
     <!-- Barra Compacta de Ferramentas: Lupa + Pesquisa Pequena + Botão de Filtros -->
-    <div class="history-toolbar">
+    <div class="history-toolbar" data-tour="guide-history-purpose">
       <div class="history-toolbar-actions">
         <!-- Botão Lupa & Caixa de Pesquisa Pequena -->
         <div class="history-search-wrapper" :class="{ open: isSearchOpen || filters.search }">
           <button
             type="button"
             class="history-tool-btn history-search-toggle"
+            data-tour="guide-history-search"
             :class="{ active: isSearchOpen || filters.search }"
             title="Pesquisar conversas"
             @click="toggleSearch"
@@ -43,6 +44,7 @@
           <button
             type="button"
             class="history-tool-btn history-filter-btn"
+            data-tour="guide-history-filter"
             :class="{ active: showFilterPopover || hasActiveFilters }"
             title="Filtros de conversas"
             @click="showFilterPopover = !showFilterPopover"
@@ -162,7 +164,7 @@
 
     <!-- Tabela Full-Width do Histórico -->
     <div class="table-content-area" style="flex:1;min-height:0;">
-      <div class="table-card-container">
+      <div class="table-card-container" data-tour="guide-history-table">
         <div class="table-scroll-wrap">
           <table class="data-table">
             <thead>
@@ -289,7 +291,7 @@
         </div>
 
         <!-- Paginação -->
-        <div class="table-pagination-footer">
+        <div class="table-pagination-footer" data-tour="guide-history-pagination">
           <span>
             Mostrando <strong>{{ paginationInfo.from }}</strong> - <strong>{{ paginationInfo.to }}</strong> de <strong>{{ filteredHistory.length }}</strong> atendimentos
           </span>

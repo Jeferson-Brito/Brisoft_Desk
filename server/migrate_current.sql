@@ -240,6 +240,54 @@ alter table if exists public.tickets
 alter table if exists public.tickets
   add column if not exists is_employee boolean not null default false;
 
+-- Persistência de conversas internas (ausente em instalações antigas).
+create table if not exists public.internal_conversations (
+  id uuid primary key default gen_random_uuid(),
+  type text not null default 'group' check (type in ('general', 'department', 'direct', 'group')),
+  name text not null,
+  department_id uuid references public.departments(id) on delete set null,
+  created_by uuid references public.users(id) on delete set null,
+  avatar_url text,
+  last_message_text text,
+  last_message_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.internal_conversation_participants (
+  conversation_id uuid not null references public.internal_conversations(id) on delete cascade,
+  user_id uuid not null references public.users(id) on delete cascade,
+  last_read_at timestamptz,
+  joined_at timestamptz not null default now(),
+  primary key (conversation_id, user_id)
+);
+create table if not exists public.internal_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.internal_conversations(id) on delete cascade,
+  sender_id uuid references public.users(id) on delete set null,
+  text text not null default '',
+  media_url text,
+  media_type text,
+  file_name text,
+  reply_to_id uuid,
+  reactions jsonb not null default '[]'::jsonb,
+  is_pinned boolean not null default false,
+  is_edited boolean not null default false,
+  is_deleted boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists internal_conversations_type_department_idx
+  on public.internal_conversations(type, department_id, updated_at desc);
+create index if not exists internal_participants_user_idx
+  on public.internal_conversation_participants(user_id, conversation_id);
+create index if not exists internal_messages_conversation_created_idx
+  on public.internal_messages(conversation_id, created_at);
+insert into public.internal_conversations (id, type, name, last_message_text)
+values ('00000000-0000-0000-0000-000000000001', 'general', 'Geral da empresa', 'Canal oficial para recados e comunicados da equipe')
+on conflict (id) do nothing;
+alter table public.internal_conversations enable row level security;
+alter table public.internal_conversation_participants enable row level security;
+alter table public.internal_messages enable row level security;
+
 -- Solicita ao PostgREST/Supabase que atualize imediatamente o cache do schema.
 create table if not exists public.ticket_collaborators (
   ticket_id text not null,

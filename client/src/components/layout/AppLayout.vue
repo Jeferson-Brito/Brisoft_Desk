@@ -13,6 +13,8 @@
       <MobileBottomNav />
     </main>
     <ToolsSidebar />
+    <OnboardingTour />
+    <ContextualTour />
   </div>
 </template>
 
@@ -21,6 +23,8 @@ import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppTopbar  from '@/components/layout/AppTopbar.vue'
 import ToolsSidebar from '@/components/layout/ToolsSidebar.vue'
 import MobileBottomNav from '@/components/layout/MobileBottomNav.vue'
+import OnboardingTour from '@/components/onboarding/OnboardingTour.vue'
+import ContextualTour from '@/components/onboarding/ContextualTour.vue'
 import { useUiStore } from '@/stores/ui.store'
 
 const ui = useUiStore()

@@ -19,7 +19,9 @@ const internalChatService = require('./services/internal-chat.service');
 const ticketService = require('./services/ticket.service');
 const { initTempAdmin } = require('./controllers/auth.controller');
 const { resolveAuthenticatedUser } = require('./middleware/auth.middleware');
-const { supabase, isSupabaseConfigured } = require('./config/supabase');
+const { supabase, rawSupabase, isSupabaseConfigured, isSaasTenancyEnabled } = require('./config/supabase');
+const { runWithTenant } = require('./services/tenant-context');
+const { companyRoom, createTenantSocketIO } = require('./services/tenant-socket');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -57,6 +59,7 @@ const io = new Server(server, {
     methods: ['GET', 'POST']
   }
 });
+const tenantIO = createTenantSocketIO(io);
 
 app.use(cors(corsOptions));
 app.use((req, res, next) => {
@@ -112,9 +115,9 @@ const clientDistPath = path.join(__dirname, '../../client/dist');
 app.use(express.static(clientDistPath));
 
 // Guarda instância do Socket.io no app Express
-app.set('io', io);
-whatsappService.setIO(io);
-internalChatService.setIO(io);
+app.set('io', tenantIO);
+whatsappService.setIO(tenantIO);
+internalChatService.setIO(tenantIO);
 
 // Rotas da API
 app.use('/api', apiRoutes);
@@ -122,7 +125,7 @@ app.use('/api', apiRoutes);
 app.get('/api/health', async (req, res) => {
   let database = 'not_configured';
   if (isSupabaseConfigured()) {
-    const { error } = await supabase.from('system_settings').select('key', { head: true, count: 'exact' }).limit(1);
+    const { error } = await rawSupabase.from('system_settings').select('key', { head: true, count: 'exact' }).limit(1);
     database = error ? 'degraded' : 'online';
   }
   return res.status(database === 'degraded' ? 503 : 200).json({ app: 'Brisoft Desk', status: database === 'degraded' ? 'degraded' : 'online', database });
@@ -160,101 +163,87 @@ let lastSeenMap = {};
 async function initLastSeen() {
   if (isSupabaseConfigured()) {
     try {
-      const { data } = await supabase
-        .from('system_settings')
-        .select('value')
-        .eq('key', 'user_last_seen')
-        .maybeSingle();
-      if (data?.value && typeof data.value === 'object') {
-        lastSeenMap = { ...data.value };
-      }
-
-      // Preenche com últimas mensagens para usuários que ainda não tenham registro
-      const { data: recentMsgs } = await supabase
-        .from('internal_messages')
-        .select('sender_id, created_at')
-        .order('created_at', { ascending: false })
-        .limit(200);
-
-      if (recentMsgs && Array.isArray(recentMsgs)) {
-        for (const m of recentMsgs) {
-          if (m.sender_id && !lastSeenMap[m.sender_id]) {
-            lastSeenMap[m.sender_id] = m.created_at;
+      const companyIds = isSaasTenancyEnabled()
+        ? (await rawSupabase.from('companies').select('id')).data?.map(row => row.id) || []
+        : [null];
+      for (const companyId of companyIds) {
+        const load = async () => {
+          const { data } = await supabase.from('system_settings').select('value').eq('key', 'user_last_seen').maybeSingle();
+          if (data?.value && typeof data.value === 'object') Object.assign(lastSeenMap, data.value);
+          const { data: recentMsgs } = await supabase.from('internal_messages').select('sender_id, created_at').order('created_at', { ascending: false }).limit(200);
+          if (Array.isArray(recentMsgs)) {
+            for (const message of recentMsgs) if (message.sender_id && !lastSeenMap[message.sender_id]) lastSeenMap[message.sender_id] = message.created_at;
           }
-        }
+        };
+        if (companyId) await runWithTenant({ id: '__system__', company_id: companyId }, load);
+        else await load();
       }
     } catch (_) {}
   }
   internalChatService.setLastSeenMap(lastSeenMap);
 }
 
-let saveLastSeenTimeout = null;
-function persistLastSeen() {
+const saveLastSeenTimeouts = new Map();
+function persistLastSeen(companyId = null) {
   internalChatService.setLastSeenMap(lastSeenMap);
-  if (saveLastSeenTimeout) clearTimeout(saveLastSeenTimeout);
-  saveLastSeenTimeout = setTimeout(async () => {
+  const timeoutKey = companyId || 'legacy';
+  if (saveLastSeenTimeouts.has(timeoutKey)) clearTimeout(saveLastSeenTimeouts.get(timeoutKey));
+  const timeout = setTimeout(async () => {
     if (isSupabaseConfigured()) {
       try {
-        await supabase
-          .from('system_settings')
-          .upsert({
-            key: 'user_last_seen',
-            value: lastSeenMap,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'key' });
+        const save = async () => {
+          let tenantLastSeen = lastSeenMap;
+          if (isSaasTenancyEnabled()) {
+            const { data: users } = await supabase.from('users').select('id');
+            const tenantIds = new Set((users || []).map(user => user.id));
+            tenantLastSeen = Object.fromEntries(Object.entries(lastSeenMap).filter(([userId]) => tenantIds.has(userId)));
+          }
+          await supabase.from('system_settings').upsert({ key: 'user_last_seen', value: tenantLastSeen, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+        };
+        if (isSaasTenancyEnabled() && companyId) await runWithTenant({ id: '__system__', company_id: companyId }, save);
+        else if (!isSaasTenancyEnabled()) await save();
       } catch (_) {}
     }
+    saveLastSeenTimeouts.delete(timeoutKey);
   }, 2000);
-  saveLastSeenTimeout.unref?.();
+  saveLastSeenTimeouts.set(timeoutKey, timeout);
+  timeout.unref?.();
 }
 
 // Socket.io Connection Handler
 async function broadcastOnlineUsers() {
   try {
     const sockets = await io.fetchSockets();
-    const userMap = new Map();
-    const realUserIds = [];
-
+    const tenantGroups = new Map();
     for (const s of sockets) {
-      if (s.user?.id) {
-        userMap.set(s.user.id, {
-          id: s.user.id,
-          name: s.user.name,
-          role: s.user.role,
-          avatar_url: s.user.avatar_url || null
-        });
-        if (s.user.id !== '__temp_admin__') {
-          realUserIds.push(s.user.id);
-        }
-      }
+      if (!s.user?.id) continue;
+      const companyId = isSaasTenancyEnabled() ? (s.user.company_id || 'legacy') : 'all';
+      if (!tenantGroups.has(companyId)) tenantGroups.set(companyId, new Map());
+      const group = tenantGroups.get(companyId);
+      group.set(s.user.id, { id: s.user.id, name: s.user.name, role: s.user.role, avatar_url: s.user.avatar_url || null });
     }
 
-    if (realUserIds.length > 0 && isSupabaseConfigured()) {
-      try {
-        const { data: dbUsers, error } = await supabase
-          .from('users')
-          .select('id, name, role, avatar_url')
-          .in('id', realUserIds);
-
-        if (!error && Array.isArray(dbUsers)) {
-          for (const u of dbUsers) {
-            const entry = userMap.get(u.id);
-            if (entry) {
-              if (u.name) entry.name = u.name;
-              if (u.role) entry.role = u.role;
-              if (u.avatar_url) entry.avatar_url = u.avatar_url;
+    for (const [companyId, userMap] of tenantGroups) {
+      const realUserIds = [...userMap.keys()].filter(id => id !== '__temp_admin__');
+      if (realUserIds.length && isSupabaseConfigured()) {
+        try {
+          let query = rawSupabase.from('users').select('id, name, role, avatar_url').in('id', realUserIds);
+          if (isSaasTenancyEnabled()) query = query.eq('company_id', companyId);
+          const { data: dbUsers, error } = await query;
+          if (!error && Array.isArray(dbUsers)) {
+            for (const u of dbUsers) {
+              const entry = userMap.get(u.id);
+              if (entry) Object.assign(entry, { name: u.name || entry.name, role: u.role || entry.role, avatar_url: u.avatar_url || entry.avatar_url });
             }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
+      const users = [...userMap.values()];
+      const lastSeenForTenant = Object.fromEntries(users.map(u => [u.id, lastSeenMap[u.id]]).filter(([, value]) => value));
+      const payload = { count: users.length, users, last_seen: lastSeenForTenant };
+      if (isSaasTenancyEnabled()) io.to(companyRoom(companyId)).emit('online_users', payload);
+      else io.emit('online_users', payload);
     }
-
-    const users = Array.from(userMap.values());
-    io.emit('online_users', {
-      count: users.length,
-      users,
-      last_seen: lastSeenMap
-    });
   } catch (_) {}
 }
 
@@ -263,20 +252,20 @@ global.broadcastOnlineUsers = broadcastOnlineUsers;
 io.on('connection', (socket) => {
   console.log(`🔌 Cliente conectado via WebSocket: ${socket.id}`);
 
-  socket.join(`user:${socket.user.id}`);
-  socket.join('company:general');
+  const companyId = socket.user.company_id || 'legacy';
+  const scopedRoom = (name) => isSaasTenancyEnabled() ? companyRoom(companyId, name) : name;
+  socket.join(scopedRoom(`user:${socket.user.id}`));
+  socket.join(scopedRoom('company:general'));
   const socketDepartments = [...new Set([...(socket.user.department_ids || []), socket.user.department_id].filter(Boolean))];
-  socketDepartments.forEach(departmentId => socket.join(`department:${departmentId}`));
-  if (socket.user.role === 'Administrador') socket.join('admins');
+  socketDepartments.forEach(departmentId => socket.join(scopedRoom(`department:${departmentId}`)));
+  if (socket.user.role === 'Administrador') socket.join(scopedRoom('admins'));
 
   // Indicador de digitação no chat interno
   socket.on('internal_typing', (data) => {
     if (!data?.conversationId) return;
-    socket.broadcast.emit('internal_user_typing', {
-      conversationId: data.conversationId,
-      userId: socket.user.id,
-      userName: socket.user.name,
-      isTyping: Boolean(data.isTyping)
+    socket.to(scopedRoom('company:general')).emit('internal_user_typing', {
+      conversationId: data.conversationId, userId: socket.user.id,
+      userName: socket.user.name, isTyping: Boolean(data.isTyping)
     });
   });
 
@@ -293,10 +282,11 @@ io.on('connection', (socket) => {
     setTimeout(async () => {
       if (userId && userId !== '__temp_admin__') {
         const sockets = await io.fetchSockets();
-        const stillConnected = sockets.some(s => s.user?.id === userId);
+        const companyId = socket.user.company_id || 'legacy';
+        const stillConnected = sockets.some(s => s.user?.id === userId && (s.user?.company_id || 'legacy') === companyId);
         if (!stillConnected) {
           lastSeenMap[userId] = new Date().toISOString();
-          persistLastSeen();
+          persistLastSeen(companyId === 'legacy' ? null : companyId);
         }
       }
       broadcastOnlineUsers();
@@ -311,17 +301,34 @@ let disconnectCleanupTimer = null;
 async function startServer() {
   await initTempAdmin();
   await initLastSeen();
-  server.listen(PORT, () => {
+  server.listen(PORT, process.env.BRISOFT_LISTEN_HOST || undefined, () => {
+  const listeningPort = server.address().port;
+  if (PORT === '0' && process.env.BRISOFT_LISTEN_HOST === '127.0.0.1') {
+    allowedOrigins.push(`http://127.0.0.1:${listeningPort}`);
+  }
+  process.send?.({ type: 'listening', port: listeningPort });
   console.log('====================================================');
-  console.log(`🚀 BRISOFT DESK SERVER RODANDO NA PORTA ${PORT}`);
-  console.log(`🌐 API Endpoint: http://localhost:${PORT}`);
+  console.log(`🚀 BRISOFT DESK SERVER RODANDO NA PORTA ${listeningPort}`);
+  console.log(`🌐 API Endpoint: http://${process.env.BRISOFT_LISTEN_HOST || 'localhost'}:${listeningPort}`);
   console.log('====================================================');
 
   // Inicia conexão do WhatsApp automaticamente se configurado
   if (process.env.WHATSAPP_AUTO_RECONNECT !== 'false') {
     whatsappService.initializeAll();
   }
-  const releaseReserved = () => ticketService.releaseScheduledTickets(io, whatsappService)
+  if (process.env.BRISOFT_TICKET_JOBS === 'false') return;
+  const runCompanyJobs = async (job) => {
+    if (!isSaasTenancyEnabled()) return job();
+    const { data: companies, error } = await rawSupabase.from('companies').select('id');
+    if (error) throw error;
+    let total = 0;
+    for (const company of companies || []) {
+      const count = await runWithTenant({ id: '__system__', company_id: company.id }, job);
+      total += Number(count) || 0;
+    }
+    return total;
+  };
+  const releaseReserved = () => runCompanyJobs(() => ticketService.releaseScheduledTickets(tenantIO, whatsappService))
     .then(count => { if (count) console.log(`🕒 ${count} atendimento(s) liberado(s) no início do expediente.`); })
     .catch(error => console.warn(`Falha na liberação de atendimentos reservados: ${error.message}`));
   releaseReserved();
@@ -329,7 +336,7 @@ async function startServer() {
   businessHoursTimer.unref?.();
 
   // Limpeza periódica de atendimentos expirados por desconexão do WhatsApp
-  const cleanupDisconnected = () => ticketService.cleanupExpiredDisconnectedTickets(io, whatsappService)
+  const cleanupDisconnected = () => runCompanyJobs(() => ticketService.cleanupExpiredDisconnectedTickets(tenantIO, whatsappService))
     .catch(err => console.warn(`Falha na limpeza periódica de atendimentos expirados: ${err.message}`));
   cleanupDisconnected();
   disconnectCleanupTimer = setInterval(cleanupDisconnected, 60 * 1000);

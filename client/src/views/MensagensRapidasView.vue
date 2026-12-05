@@ -1,7 +1,7 @@
 <template>
   <div class="qm-page">
-    <section class="qm-toolbar">
-      <div class="search-input-wrap qm-search">
+    <section class="qm-toolbar" data-tour="guide-quick-purpose">
+      <div class="search-input-wrap qm-search" data-tour="guide-quick-search">
         <i class="fa-solid fa-magnifying-glass"></i>
         <input v-model="searchTerm" type="text" placeholder="Buscar por título, conteúdo ou atalho..." />
         <button v-if="searchTerm" type="button" class="qm-clear-search" title="Limpar busca" @click="searchTerm = ''">
@@ -15,6 +15,7 @@
           <button
             type="button"
             class="qm-filter-btn"
+            data-tour="guide-quick-filter"
             :class="{ active: showFilterPopover || hasActiveCustomFilters }"
             title="Filtros e ordenação"
             @click="showFilterPopover = !showFilterPopover"
@@ -87,7 +88,7 @@
       </div>
     </section>
 
-    <div class="qm-category-row" aria-label="Categorias">
+    <div class="qm-category-row" aria-label="Categorias" data-tour="guide-quick-categories">
       <button type="button" class="qm-category-chip" :class="{ active: selectedCategory === 'all' }" @click="selectedCategory = 'all'">
         Todas <span>{{ messages.length }}</span>
       </button>
@@ -114,7 +115,7 @@
       <button v-if="hasFilters" type="button" class="btn-secondary" @click="clearFilters">Limpar filtros</button>
     </div>
 
-    <div v-else class="qm-grid">
+    <div v-else class="qm-grid" data-tour="guide-quick-cards">
       <article v-for="msg in filteredMessages" :key="msg.id" class="qm-card" :class="{ inactive: !msg.is_active }">
         <div class="qm-card-top">
           <div class="qm-card-icon" :style="categoryStyle(msg.category)">

@@ -40,6 +40,7 @@
       <!-- Dashboard (Visível apenas para Administradores) -->
       <RouterLink
         v-if="auth.isAdmin"
+        data-tour="dashboard"
         class="nav-item"
         to="/dashboard"
         exact-active-class="active"
@@ -54,6 +55,7 @@
       <!-- Atendimentos (Inbox/Caixa) -->
       <RouterLink
         class="nav-item nav-item-atendimentos"
+        data-tour="atendimentos"
         to="/atendimentos"
         active-class="active"
         title="Atendimentos"
@@ -71,6 +73,7 @@
       <!-- Histórico -->
       <RouterLink
         class="nav-item"
+        data-tour="historico"
         to="/historico"
         active-class="active"
         title="Histórico de Conversas"
@@ -84,6 +87,7 @@
       <!-- Contatos -->
       <RouterLink
         class="nav-item"
+        data-tour="contatos"
         to="/clientes"
         active-class="active"
         title="Contatos e Clientes"
@@ -97,6 +101,7 @@
       <!-- Mensagens Rápidas -->
       <RouterLink
         class="nav-item"
+        data-tour="mensagens-rapidas"
         to="/mensagens-rapidas"
         active-class="active"
         title="Respostas Prontas"
@@ -110,6 +115,7 @@
       <!-- Desempenho -->
       <RouterLink
         class="nav-item"
+        data-tour="desempenho"
         to="/desempenho"
         active-class="active"
         title="Desempenho e Indicadores"
@@ -126,6 +132,7 @@
       <!-- Configurações -->
       <RouterLink
         v-if="auth.canManageTeam"
+        data-tour="configuracoes"
         class="nav-item"
         to="/configuracoes"
         active-class="active"

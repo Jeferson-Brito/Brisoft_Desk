@@ -27,12 +27,15 @@ const { requireAuth, requireAdmin, requireSupervisorOrAdmin, loginRateLimit } = 
 // ROTAS PÚBLICAS (sem autenticação)
 // ==========================================================================
 router.post('/auth/login', loginRateLimit, (req, res) => authController.login(req, res));
+router.get('/auth/config', (req, res) => authController.publicAuthConfig(req, res));
+router.post('/auth/sso', loginRateLimit, (req, res) => authController.sso(req, res));
 router.post('/auth/logout', (req, res) => authController.logout(req, res));
 
 // ==========================================================================
 // ROTAS PROTEGIDAS (requerem JWT válido)
 // ==========================================================================
 router.get('/auth/me', requireAuth, (req, res) => authController.me(req, res));
+router.post('/auth/onboarding/complete', requireAuth, (req, res) => authController.completeOnboarding(req, res));
 router.put('/auth/profile', requireAuth, (req, res) => authController.updateProfile(req, res));
 router.get('/media/:filename', requireAuth, async (req, res) => {
   const filename = path.basename(req.params.filename || '');

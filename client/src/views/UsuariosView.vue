@@ -1,8 +1,8 @@
 <template>
   <div class="page-container">
-    <div class="page-header">
+    <div class="page-header" data-tour="guide-users-purpose">
       <h2 class="page-title">Usuários</h2>
-      <div class="header-actions">
+      <div class="header-actions" data-tour="guide-users-actions">
         <div v-if="showSearchInput" class="search-box">
           <i class="fa-solid fa-magnifying-glass"></i>
           <input
@@ -25,6 +25,7 @@
         </div>
         <button
           class="btn-search"
+          data-tour="guide-users-search"
           type="button"
           :class="{ active: showSearchInput }"
           @click="toggleSearch"
@@ -32,13 +33,13 @@
         >
           <i :class="showSearchInput ? 'fa-solid fa-xmark' : 'fa-solid fa-magnifying-glass'"></i>
         </button>
-        <button class="btn-primary" @click="openNewUserModal">
+        <button class="btn-primary" data-tour="setup-team" @click="openNewUserModal">
           <i class="fa-solid fa-user-plus"></i> Novo Usuário
         </button>
       </div>
     </div>
 
-    <div class="settings-section-card">
+    <div class="settings-section-card" data-tour="guide-users-table">
       <table class="data-table" style="width:100%;">
         <thead>
           <tr>

@@ -130,3 +130,21 @@ test('pagina registros sem depender de count do PostgREST', async () => {
   assert.equal(rows.length, 1001);
   assert.deepEqual(calls, [[0, 999], [1000, 1999]]);
 });
+
+test('mede a maior espera e os prazos apenas para clientes que continuam na fila', (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-08-01T10:20:00Z'));
+  const ticket = { status: 'aguardando', queued_at: '2026-08-01T10:00:00Z', sla_minutes_target: 15 };
+  const metrics = performanceService._test.calculateMetrics({
+    createdTickets: [], closedTickets: [], ratings: [], period: { days: 31 },
+    activeTickets: [
+      ticket, { ...ticket, sla_minutes_target: 20 },
+      { ...ticket, status: 'em_atendimento' },
+      { ...ticket, queued_at: '2026-08-01T08:00:00Z', is_employee: true }
+    ]
+  });
+  assert.equal(metrics.waiting, 2);
+  assert.equal(metrics.active, 1);
+  assert.equal(metrics.longestWait, '00:20:00');
+  assert.equal(metrics.overdueWaiting, 1);
+  assert.equal(metrics.waitSampleCount, 0);
+});

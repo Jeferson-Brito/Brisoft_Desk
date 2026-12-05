@@ -77,8 +77,16 @@
           <img :src="logoLightUrl" alt="Brisoft Desk" class="mobile-logo-img" />
         </div>
 
-        <h2 class="auth-card-title">Bem-vindo de volta</h2>
-        <p class="auth-card-subtitle">Acesse sua conta para continuar no painel de atendimento.</p>
+        <h2 class="auth-card-title">{{ authMode === 'login' ? 'Bem-vindo de volta' : 'Crie o espaço da sua empresa' }}</h2>
+        <p class="auth-card-subtitle">{{ authMode === 'login' ? 'Acesse sua conta para continuar no painel de atendimento.' : 'Comece a organizar os atendimentos e convide sua equipe depois.' }}</p>
+
+        <div class="auth-provider-area">
+          <button type="button" class="google-auth-button" :disabled="loading" @click="handleGoogleAuth">
+            <i class="ri-google-fill" aria-hidden="true"></i>
+            <span>{{ authMode === 'login' ? 'Continuar com Google' : 'Criar conta com Google' }}</span>
+          </button>
+          <div class="auth-or-divider"><span>ou use seu e-mail</span></div>
+        </div>
 
         <!-- Alerta de Sessão Encerrada por Inatividade -->
         <div v-if="isInactivityLogout" class="auth-inactivity-banner" role="status">
@@ -88,6 +96,22 @@
 
         <!-- Formulário de Login -->
         <form class="auth-form" id="loginForm" @submit.prevent="handleSubmit">
+          <div v-if="authMode === 'register'" class="form-field-group">
+            <label class="form-field-label" for="registerCompany">Nome da empresa</label>
+            <div class="form-input-wrap">
+              <span class="input-icon-box"><i class="ri-building-4-line"></i></span>
+              <input v-model="companyName" type="text" id="registerCompany" class="form-input" placeholder="Sua empresa" autocomplete="organization" maxlength="160" required />
+            </div>
+          </div>
+
+          <div v-if="authMode === 'register'" class="form-field-group">
+            <label class="form-field-label" for="registerName">Seu nome</label>
+            <div class="form-input-wrap">
+              <span class="input-icon-box"><i class="ri-user-line"></i></span>
+              <input v-model="fullName" type="text" id="registerName" class="form-input" placeholder="Nome e sobrenome" autocomplete="name" maxlength="100" required />
+            </div>
+          </div>
+
           <!-- Campo E-mail -->
           <div class="form-field-group">
             <label class="form-field-label" for="loginEmail">E-mail</label>
@@ -116,7 +140,7 @@
                 id="loginPassword"
                 class="form-input"
                 placeholder="••••••••••••"
-                autocomplete="current-password"
+                :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'"
                 required
               />
               <button
@@ -132,7 +156,7 @@
           </div>
 
           <!-- Opções: Lembrar de mim e Esqueci minha senha -->
-          <div class="form-options-row">
+          <div v-if="authMode === 'login'" class="form-options-row">
             <label class="remember-checkbox-label">
               <input
                 v-model="rememberMe"
@@ -155,6 +179,14 @@
           </div>
 
           <!-- Mensagem de erro / feedback -->
+          <div v-if="successMsg" class="auth-success-banner" role="status">
+            <i class="ri-mail-check-line"></i><span>{{ successMsg }}</span>
+          </div>
+
+          <div v-if="infoMsg" class="auth-info-banner" role="status">
+            <i class="ri-information-line"></i><span>{{ infoMsg }}</span>
+          </div>
+
           <Transition name="auth-error-slide">
             <div v-if="errorMsg" class="auth-error-banner" role="alert">
               <i class="ri-error-warning-line"></i>
@@ -173,17 +205,22 @@
             <span v-if="loading" class="login-spinner"></span>
             <span v-else class="login-btn-inner">
               <i class="ri-login-box-line"></i>
-              <span>Entrar</span>
+              <span>{{ authMode === 'login' ? 'Entrar' : 'Criar minha conta' }}</span>
             </span>
           </button>
         </form>
 
         <!-- Rodapé do Card -->
         <div class="auth-card-footer">
-          <span>Ainda não tem acesso? </span>
-          <button type="button" class="support-link" @click="handleSupport">
-            Fale com o suporte
-          </button>
+          <div class="auth-mode-switch">
+            <span>{{ authMode === 'login' ? 'Ainda não tem conta?' : 'Já tem uma conta?' }} </span>
+            <button type="button" class="support-link" @click="toggleAuthMode">{{ authMode === 'login' ? 'Criar conta' : 'Entrar' }}</button>
+          </div>
+          <p v-if="!saasAuthEnabled" class="auth-signup-locked">Cadastro e acesso com Google em preparação.</p>
+          <div class="auth-support-row">
+            <span>Precisa de ajuda? </span>
+            <button type="button" class="support-link" @click="handleSupport">Fale com o suporte</button>
+          </div>
         </div>
       </div>
     </div>
@@ -195,6 +232,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.store'
 import { useSocket }    from '@/composables/useSocket'
+import { authApi } from '@/api/auth.api'
+import { clearPendingCompanyName, getSaasAuthStatus, getSupabaseAuthClient, savePendingCompanyName } from '@/api/supabase-auth'
 import logoDarkUrl from '@/assets/img/logo_tema_escuro.png'
 import logoLightUrl from '@/assets/img/logo_tema_claro.png'
 
@@ -209,11 +248,18 @@ const rememberMe   = ref(true)
 const showPassword = ref(false)
 const loading      = ref(false)
 const errorMsg     = ref('')
+const successMsg   = ref('')
+const infoMsg      = ref('')
+const authMode     = ref('login')
+const saasAuthEnabled = ref(false)
+const companyName  = ref('')
+const fullName     = ref('')
 const currentYear  = new Date().getFullYear()
 
 const isInactivityLogout = computed(() => route.query.reason === 'inactivity')
 
-onMounted(() => {
+onMounted(async () => {
+  saasAuthEnabled.value = await getSaasAuthStatus()
   try {
     const savedEmail = localStorage.getItem('brisoft_saved_email')
     if (savedEmail) {
@@ -224,12 +270,17 @@ onMounted(() => {
 })
 
 async function handleSubmit() {
+  if (authMode.value === 'register') {
+    await handleEmailRegistration()
+    return
+  }
   if (!email.value || !password.value) {
     errorMsg.value = 'Preencha seu e-mail e senha para continuar.'
     return
   }
 
   errorMsg.value = ''
+  successMsg.value = ''
   loading.value  = true
 
   try {
@@ -258,6 +309,94 @@ async function handleSubmit() {
   } finally {
     loading.value = false
   }
+}
+
+function toggleAuthMode() {
+  authMode.value = authMode.value === 'login' ? 'register' : 'login'
+  errorMsg.value = ''
+  successMsg.value = ''
+  infoMsg.value = ''
+}
+
+async function handleEmailRegistration() {
+  if (!saasAuthEnabled.value) {
+    infoMsg.value = 'O cadastro por e-mail ainda está em preparação. A conta não será criada até a ativação do Supabase.'
+    errorMsg.value = ''
+    return
+  }
+  const cleanEmail = email.value.trim().toLowerCase()
+  if (companyName.value.trim().length < 2 || fullName.value.trim().length < 2 || !cleanEmail || password.value.length < 8) {
+    errorMsg.value = 'Informe a empresa, seu nome, um e-mail válido e uma senha com pelo menos 8 caracteres.'
+    return
+  }
+  loading.value = true
+  errorMsg.value = ''
+  successMsg.value = ''
+  savePendingCompanyName(companyName.value)
+  try {
+    const supabaseAuth = await getSupabaseAuthClient()
+    const { data, error } = await supabaseAuth.auth.signUp({
+      email: cleanEmail,
+      password: password.value,
+      options: {
+        data: { full_name: fullName.value.trim(), company_name: companyName.value.trim() },
+        emailRedirectTo: `${window.location.origin}/auth/callback`
+      }
+    })
+    if (error) throw error
+    if (data.session?.access_token) {
+      await finishSupabaseSignIn(supabaseAuth, data.session.access_token)
+    } else {
+      successMsg.value = 'Enviamos um link de confirmação para seu e-mail. Confirme o endereço para concluir o cadastro.'
+      password.value = ''
+    }
+  } catch (err) {
+    errorMsg.value = err.response?.data?.error || err.message || 'Não foi possível iniciar o cadastro.'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function handleGoogleAuth() {
+  if (!saasAuthEnabled.value) {
+    infoMsg.value = 'O acesso com Google ainda está em preparação e será ativado após a configuração do Supabase.'
+    errorMsg.value = ''
+    return
+  }
+  if (authMode.value === 'register' && (companyName.value.trim().length < 2 || fullName.value.trim().length < 2)) {
+    errorMsg.value = 'Informe o nome da empresa e o seu nome antes de continuar com Google.'
+    return
+  }
+  loading.value = true
+  errorMsg.value = ''
+  try {
+    if (authMode.value === 'register') savePendingCompanyName(companyName.value)
+    const supabaseAuth = await getSupabaseAuthClient()
+    const { error } = await supabaseAuth.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/auth/callback`, queryParams: { prompt: 'select_account' } }
+    })
+    if (error) throw error
+  } catch (err) {
+    loading.value = false
+    errorMsg.value = err.response?.data?.error || err.message || 'O login com Google está indisponível.'
+  }
+}
+
+async function finishSupabaseSignIn(supabaseAuth, accessToken) {
+  const { data } = await authApi.exchangeSupabaseSession(accessToken, companyName.value, fullName.value)
+  if (!data.success || !data.token || !data.user) {
+    if (data.needs_company) {
+      errorMsg.value = 'Informe o nome da empresa para concluir o cadastro.'
+      return
+    }
+    throw new Error(data.error || 'Não foi possível preparar sua conta.')
+  }
+  auth.setSession(data.token, data.user)
+  clearPendingCompanyName()
+  await supabaseAuth.auth.signOut()
+  socket.connect()
+  await router.replace(data.user.role === 'Administrador' ? { name: 'dashboard' } : { name: 'atendimentos' })
 }
 
 function handleForgotPassword() {

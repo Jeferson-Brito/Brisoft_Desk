@@ -1,7 +1,7 @@
 <template>
   <div class="profile-page">
-    <form class="profile-card" @submit.prevent="save">
-      <div class="profile-heading">
+    <form class="profile-card" data-tour="guide-profile-form" @submit.prevent="save">
+      <div class="profile-heading" data-tour="guide-profile-purpose">
         <div class="photo-wrap">
           <img v-if="form.avatar_url" :src="form.avatar_url" alt="Foto do perfil" />
           <span v-else>{{ initials }}</span>
@@ -44,7 +44,7 @@
         </label>
       </div>
 
-      <div class="password-box">
+      <div class="password-box" data-tour="guide-profile-password">
         <h3>Alterar senha</h3>
         <p>Deixe os campos abaixo vazios para manter a senha atual.</p>
         <div class="grid three">

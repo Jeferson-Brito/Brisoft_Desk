@@ -18,15 +18,6 @@ CREATE TABLE IF NOT EXISTS departments (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- Inserir departamentos padrão
-INSERT INTO departments (name, color, sla_target_minutes) VALUES
-    ('Comercial', '#7c3aed', 15),
-    ('Financeiro', '#2563eb', 10),
-    ('Operacional', '#059669', 30),
-    ('Suporte Técnico', '#ea580c', 20),
-    ('Recursos Humanos', '#dc2626', 60)
-ON CONFLICT (name) DO NOTHING;
-
 -- 3. Tabela de Clientes (Empresas)
 CREATE TABLE IF NOT EXISTS clients (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -261,6 +252,56 @@ CREATE TABLE IF NOT EXISTS system_settings (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- Conversas internas entre colaboradores
+CREATE TABLE IF NOT EXISTS internal_conversations (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    type VARCHAR(20) NOT NULL DEFAULT 'group' CHECK (type IN ('general', 'department', 'direct', 'group')),
+    name VARCHAR(160) NOT NULL,
+    department_id UUID REFERENCES departments(id) ON DELETE SET NULL,
+    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    avatar_url TEXT,
+    last_message_text TEXT,
+    last_message_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS internal_conversation_participants (
+    conversation_id UUID NOT NULL REFERENCES internal_conversations(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_read_at TIMESTAMPTZ,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (conversation_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS internal_messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    conversation_id UUID NOT NULL REFERENCES internal_conversations(id) ON DELETE CASCADE,
+    sender_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    text TEXT NOT NULL DEFAULT '',
+    media_url TEXT,
+    media_type TEXT,
+    file_name TEXT,
+    reply_to_id UUID,
+    reactions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_pinned BOOLEAN NOT NULL DEFAULT false,
+    is_edited BOOLEAN NOT NULL DEFAULT false,
+    is_deleted BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS internal_conversations_type_department_idx
+    ON internal_conversations(type, department_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS internal_participants_user_idx
+    ON internal_conversation_participants(user_id, conversation_id);
+CREATE INDEX IF NOT EXISTS internal_messages_conversation_created_idx
+    ON internal_messages(conversation_id, created_at);
+
+-- Canal geral inicial da equipe
+INSERT INTO internal_conversations (id, type, name, last_message_text)
+VALUES ('00000000-0000-0000-0000-000000000001', 'general', 'Geral da empresa', 'Canal oficial para recados e comunicados da equipe')
+ON CONFLICT (id) DO NOTHING;
+
 -- Inserir mensagens rápidas padrão
 INSERT INTO quick_messages (title, category, content, is_favorite, is_active) VALUES
     ('Saudação inicial', 'Saudação', 'Olá! 👋 Bem-vindo à Brisoft Desk! Como podemos te ajudar hoje?', true, true),
@@ -329,6 +370,9 @@ ALTER TABLE quick_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE system_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE supervisor_departments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE performance_monthly_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE internal_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE internal_conversation_participants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE internal_messages ENABLE ROW LEVEL SECURITY;
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
 VALUES ('chat-media', 'chat-media', false, 26214400)

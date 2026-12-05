@@ -57,9 +57,9 @@
       <div class="queue-row-tags">
         <div class="queue-tags-left">
           <!-- Tag Departamento -->
-          <span class="tag-department-chip" :title="deptName || 'Monitorando 24h'">
+          <span class="tag-department-chip" :title="deptName">
             <span class="dept-icon-box"><i class="ri-folder-line"></i></span>
-            <span>{{ deptName || 'Monitorando 24h' }}</span>
+            <span>{{ deptName }}</span>
           </span>
 
           <!-- Tag Funcionário ou Alerta -->
@@ -140,7 +140,7 @@ const avatarColorStyle = computed(() => {
   return { backgroundColor: palettes[idx].bg, color: palettes[idx].color }
 })
 
-const deptName = computed(() => props.ticket.department || props.ticket.departments?.name || props.ticket.deptInitial || 'Monitorando 24h')
+const deptName = computed(() => props.ticket.department || props.ticket.departments?.name || props.ticket.deptInitial || 'Sem departamento')
 const isIncomingCall = computed(() => props.ticket.incomingCall?.status === 'ringing')
 
 const relativeTime = computed(() => {

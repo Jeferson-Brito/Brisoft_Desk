@@ -1,15 +1,16 @@
 <template>
   <div class="queue-column">
     <!-- 1. Header da Fila (Estilo Imagem de Referência) -->
-    <div class="queue-header-row">
+    <div class="queue-header-row" data-tour="guide-queue-purpose">
       <div class="queue-header-left">
-        <h2 class="queue-title-bold">Fila de Atendimento</h2>
+        <h2 class="queue-title-bold">Fila de atendimento</h2>
         <span class="queue-pill-badge">{{ waitingCount ?? totalVisibleCount ?? 0 }}</span>
       </div>
       <div class="queue-header-right">
         <button
           type="button"
           class="queue-filter-btn"
+          data-tour="guide-queue-filter"
           :class="{ 'has-filter': hasActiveFilters, 'is-open': showFilterPopover }"
           title="Filtros e ordenação"
           @click.stop="toggleFilterPopover"
@@ -107,10 +108,11 @@
     </div>
 
     <!-- 2. Abas de Status da Fila (Aguardando X  Grupos Y  Em atend. Z) -->
-    <div class="queue-status-tabs-row">
+    <div class="queue-status-tabs-row" data-tour="guide-queue-tabs">
       <button
         type="button"
         class="queue-status-tab"
+        data-tour-context="atendimentos:aguardando"
         :class="{ active: currentTab === 'aguardando' }"
         @click="currentTab = 'aguardando'"
       >
@@ -121,6 +123,7 @@
       <button
         type="button"
         class="queue-status-tab"
+        data-tour-context="atendimentos:grupos"
         :class="{ active: currentTab === 'grupos' }"
         @click="currentTab = 'grupos'"
       >
@@ -131,10 +134,11 @@
       <button
         type="button"
         class="queue-status-tab"
+        data-tour-context="atendimentos:em_atendimento"
         :class="{ active: currentTab === 'em_atendimento' }"
         @click="currentTab = 'em_atendimento'"
       >
-        <span>Em atend.</span>
+        <span>Em atendimento</span>
         <span class="tab-counter">{{ inProgressCount }}</span>
       </button>
     </div>
@@ -146,12 +150,14 @@
         <input
           v-model="searchTerm"
           type="text"
-          placeholder="Buscar atendimento..."
+          aria-label="Buscar atendimento"
+          placeholder="Buscar atendimento"
         />
         <button
           v-if="searchTerm"
           type="button"
           class="clear-input-btn"
+          aria-label="Limpar busca"
           @click="searchTerm = ''"
         >
           <span class="clear-icon-box"><i class="ri-close-line"></i></span>
@@ -160,10 +166,12 @@
     </div>
 
     <!-- 4. Lista de Atendimentos (Scrollable) -->
-    <div class="queue-list-container">
+    <div class="queue-list-container" data-tour="guide-queue-list">
       <div v-if="filteredTickets.length === 0" class="queue-empty-message">
         <span class="empty-icon-box"><i class="ri-folder-open-line"></i></span>
-        <span>Nenhum atendimento nesta fila</span>
+        <span>{{ searchTerm.trim() || selectedDepartment || filterOnlyClients || filterOnlyEmployee
+          ? 'Nenhum atendimento corresponde aos filtros.'
+          : 'Nenhum atendimento nesta aba.' }}</span>
       </div>
 
       <QueueItem
@@ -192,6 +200,7 @@ import { useUiStore } from '@/stores/ui.store'
 import QueueItem from '@/components/atendimentos/QueueItem.vue'
 import NewConversationModal from '@/components/atendimentos/NewConversationModal.vue'
 
+const props = defineProps({ initialDepartment: { type: String, default: '' } })
 const emit = defineEmits(['ticket-selected'])
 
 const ticketStore = useTicketStore()
@@ -209,7 +218,7 @@ const localShowNewConversation = ref(false)
 // Estados de Filtros e Ordenação
 const showFilterPopover = ref(false)
 const filterPopoverRef = ref(null)
-const selectedDepartment = ref('')
+const selectedDepartment = ref(props.initialDepartment)
 const sortOrder = ref('recent')
 const filterOnlyClients = ref(false)
 const filterOnlyEmployee = ref(false)
@@ -343,7 +352,7 @@ const filteredTickets = computed(() => {
     const depTerm = selectedDepartment.value.toLowerCase().trim()
     list = list.filter(t => {
       const ticketDept = (t.department || t.departments?.name || t.department_name || t.deptInitial || '').toLowerCase()
-      return ticketDept.includes(depTerm)
+      return ticketDept === depTerm
     })
   }
 
@@ -392,9 +401,9 @@ const filteredTickets = computed(() => {
 <style scoped>
 /* ─── Coluna da Fila (Estilo da Imagem de Referência) ─────────────────────── */
 .queue-column {
-  width: 290px;
-  min-width: 270px;
-  max-width: 300px;
+  width: 324px;
+  min-width: 300px;
+  max-width: 100%;
   flex-shrink: 0;
   background-color: #ffffff;
   border-right: 1px solid #e2e8f0;
@@ -424,7 +433,7 @@ const filteredTickets = computed(() => {
 }
 
 .queue-title-bold {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: #1e293b;
   margin: 0;
@@ -683,6 +692,7 @@ const filteredTickets = computed(() => {
 /* 2. Trilho de Abas em Cápsula (Aguardando 30  Grupos 17  Em atend. 1) */
 .queue-status-tabs-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   background: #f1f5f9;
   border-radius: 999px;
@@ -692,13 +702,13 @@ const filteredTickets = computed(() => {
 }
 
 .queue-status-tab {
-  flex: 1;
+  flex: 1 0 auto;
   height: 28px;
   border: none;
   background: transparent;
   border-radius: 999px;
-  padding: 0 6px;
-  font-size: 11px;
+  padding: 0 4px;
+  font-size: 12px;
   font-weight: 500;
   color: #64748b;
   cursor: pointer;
@@ -722,13 +732,13 @@ const filteredTickets = computed(() => {
 }
 
 .tab-counter {
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 12px;
+  color: #526173;
   font-weight: 500;
 }
 
 .queue-status-tab.active .tab-counter {
-  color: #94a3b8;
+  color: #475569;
   font-weight: 500;
 }
 
@@ -766,13 +776,13 @@ const filteredTickets = computed(() => {
   min-width: 0;
   border: none;
   background: transparent;
-  font-size: 12px;
+  font-size: 14px;
   color: #0f172a;
   outline: none;
 }
 
 .queue-search-box input::placeholder {
-  color: #94a3b8;
+  color: #5c6979;
 }
 
 .clear-input-btn {
@@ -857,8 +867,8 @@ const filteredTickets = computed(() => {
   justify-content: center;
   gap: 8px;
   padding: 40px 16px;
-  color: #94a3b8;
-  font-size: 12px;
+  color: #526173;
+  font-size: 13px;
   text-align: center;
 }
 

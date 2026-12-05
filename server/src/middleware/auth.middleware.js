@@ -4,8 +4,9 @@
 // ==========================================================================
 
 const jwt = require('jsonwebtoken');
-const { supabase, isSupabaseConfigured } = require('../config/supabase');
+const { supabase, rawSupabase, isSupabaseConfigured, isSaasTenancyEnabled } = require('../config/supabase');
 const { enrichUserAccess, isAdmin, isSupervisor } = require('../services/access-control.service');
+const { LEGACY_COMPANY_ID, runWithTenant } = require('../services/tenant-context');
 const JWT_SECRET = process.env.JWT_SECRET;
 
 const loginAttempts = new Map();
@@ -13,8 +14,12 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 8;
 const AUTH_USER_CACHE_MS = 30 * 1000;
 const authenticatedUsers = new Map();
-const USER_COLUMNS = 'id, name, email, role, department_id, avatar_url, is_active, is_temporary, departments!users_department_id_fkey(name)';
-const USER_COLUMNS_WITH_CREDENTIALS = 'id, name, email, role, department_id, avatar_url, is_active, is_temporary, credentials_changed_at, departments!users_department_id_fkey(name)';
+const USER_COLUMNS = isSaasTenancyEnabled()
+  ? 'id, name, email, role, company_id, auth_user_id, onboarding_completed_at, department_id, avatar_url, is_active, is_temporary, departments!users_department_id_fkey(name)'
+  : 'id, name, email, role, department_id, avatar_url, is_active, is_temporary, departments!users_department_id_fkey(name)';
+const USER_COLUMNS_WITH_CREDENTIALS = isSaasTenancyEnabled()
+  ? 'id, name, email, role, company_id, auth_user_id, onboarding_completed_at, department_id, avatar_url, is_active, is_temporary, credentials_changed_at, departments!users_department_id_fkey(name)'
+  : 'id, name, email, role, department_id, avatar_url, is_active, is_temporary, credentials_changed_at, departments!users_department_id_fkey(name)';
 let credentialsColumnAvailable = true;
 
 function invalidateAuthCache(userId) {
@@ -38,10 +43,10 @@ async function stampCredentialsChanged(userId) {
 
 async function loadAuthenticatedUserRow(userId) {
   const columns = credentialsColumnAvailable ? USER_COLUMNS_WITH_CREDENTIALS : USER_COLUMNS;
-  const result = await supabase.from('users').select(columns).eq('id', userId).single();
+  const result = await rawSupabase.from('users').select(columns).eq('id', userId).single();
   if (result.error && credentialsColumnAvailable && /credentials_changed_at/i.test(result.error.message || '')) {
     credentialsColumnAvailable = false;
-    return supabase.from('users').select(USER_COLUMNS).eq('id', userId).single();
+    return rawSupabase.from('users').select(USER_COLUMNS).eq('id', userId).single();
   }
   return result;
 }
@@ -60,7 +65,7 @@ async function resolveAuthenticatedUser(token) {
   if (payload.is_temporary || payload.id === '__temp_admin__') {
     const { isTempAdminActive } = require('../controllers/auth.controller');
     if (!isTempAdminActive()) throw new Error('Administrador temporário desativado');
-    return payload;
+    return { ...payload, company_id: payload.company_id || LEGACY_COMPANY_ID };
   }
 
   if (!isSupabaseConfigured()) return payload;
@@ -79,12 +84,16 @@ async function resolveAuthenticatedUser(token) {
     name: user.name,
     email: user.email,
     role: user.role,
+    company_id: user.company_id,
+    onboarding_completed_at: user.onboarding_completed_at,
     avatar_url: user.avatar_url || payload.avatar_url || null,
     department_id: user.department_id,
     department_name: user.departments?.name || null,
     is_temporary: !!user.is_temporary
   };
-  const userWithAccess = await enrichUserAccess(resolvedUser);
+  const userWithAccess = resolvedUser.company_id
+    ? await runWithTenant(resolvedUser, () => enrichUserAccess(resolvedUser))
+    : await enrichUserAccess(resolvedUser);
   authenticatedUsers.set(cacheKey, { user: userWithAccess, expiresAt: Date.now() + AUTH_USER_CACHE_MS });
   if (authenticatedUsers.size > 1000) {
     for (const [key, entry] of authenticatedUsers) {
@@ -108,7 +117,7 @@ async function requireAuth(req, res, next) {
 
   try {
     req.user = await resolveAuthenticatedUser(token);
-    return next();
+    return req.user.company_id ? runWithTenant(req.user, next) : next();
   } catch (err) {
     return res.status(401).json({ success: false, error: 'Sessão inválida ou expirada. Faça login novamente.' });
   }

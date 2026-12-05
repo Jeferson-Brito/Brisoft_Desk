@@ -154,6 +154,19 @@ function calculateMetrics({ createdTickets, closedTickets, activeTickets, rating
   const created = createdTickets.filter(isCustomerTicket).filter(ticket => ticketMatchesAgent(ticket, agent));
   const closed = closedTickets.filter(isCustomerTicket).filter(ticket => ticketMatchesAgent(ticket, agent));
   const active = activeTickets.filter(isCustomerTicket).filter(ticket => ticketMatchesAgent(ticket, agent));
+  const waiting = active.filter(ticket => ticket.status === 'aguardando');
+  const now = Date.now();
+  let longestWaitSeconds = null;
+  let overdueWaiting = 0;
+  for (const ticket of waiting) {
+    const enteredAt = ticket.queued_at || ticket.created_at;
+    if (!enteredAt) continue;
+    const elapsed = secondsBetween(enteredAt, now);
+    if (elapsed === null) continue;
+    longestWaitSeconds = Math.max(longestWaitSeconds || 0, elapsed);
+    const target = Number(ticket.sla_minutes_target || ticketDepartment(ticket).sla_target_minutes || 15);
+    if (elapsed > target * 60) overdueWaiting++;
+  }
   const agentNames = new Set(closed.flatMap(ticket => [ticket.agent_name, ticket.encerrado_por]).filter(Boolean));
   const customerTicketIds = new Set([...created, ...closed, ...active].map(ticket => String(ticket.id)).filter(Boolean));
   if (agent?.name) agentNames.add(agent.name);
@@ -184,7 +197,10 @@ function calculateMetrics({ createdTickets, closedTickets, activeTickets, rating
     total: created.length,
     completed: closed.length,
     active: active.filter(ticket => ticket.status === 'em_atendimento').length,
-    waiting: active.filter(ticket => ticket.status === 'aguardando').length,
+    waiting: waiting.length,
+    longestWait: longestWaitSeconds === null ? null : formatDuration(longestWaitSeconds),
+    overdueWaiting,
+    waitSampleCount: waitSeconds.length,
     tmaSeconds: round(average(handlingSeconds), 0),
     tma: formatDuration(average(handlingSeconds)),
     tmeSeconds: round(average(waitSeconds), 0),
@@ -283,7 +299,7 @@ class PerformanceService {
         return this.loadPeriod(period, departmentId, force);
       }
       console.warn('Erro ao carregar período de desempenho:', err.message || err);
-      return { created: [], closed: [], active: [], ratings: [] };
+      throw err;
     }
   }
 

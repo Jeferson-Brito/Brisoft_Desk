@@ -40,6 +40,7 @@ function lazyWithRetry(componentImport, retriesLeft = 2, interval = 350) {
 
 // Lazy loading resiliente com retry automático
 const LoginView             = lazyWithRetry(() => import('@/views/LoginView.vue'))
+const AuthCallbackView      = lazyWithRetry(() => import('@/views/AuthCallbackView.vue'))
 const DashboardView         = lazyWithRetry(() => import('@/views/DashboardView.vue'))
 const AtendimentosView      = lazyWithRetry(() => import('@/views/AtendimentosView.vue'))
 const HistoricoView         = lazyWithRetry(() => import('@/views/HistoricoView.vue'))
@@ -98,6 +99,7 @@ export function prefetchCoreViews() {
 const routes = [
   // Rota pública
   { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+  { path: '/auth/callback', name: 'auth_callback', component: AuthCallbackView, meta: { public: true } },
   { path: '/painel-tv', name: 'painel_tv', component: PainelTvView, meta: { requiresAuth: true } },
 
   // Rotas autenticadas — envolvidas pelo AppLayout (Sidebar + Topbar)

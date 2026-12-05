@@ -47,11 +47,11 @@
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
               <div class="form-group">
                 <label>CNPJ / CPF</label>
-                <input v-model="form.cnpj" type="text" placeholder="12.345.678/0001-99" class="form-control" />
+                <input v-model="form.cnpj" type="text" placeholder="00.000.000/0000-00" class="form-control" />
               </div>
               <div class="form-group">
                 <label>Empresa / Razão Social</label>
-                <input v-model="form.company" type="text" placeholder="Grupo Combate Segurança" class="form-control" />
+                <input v-model="form.company" type="text" placeholder="Nome da empresa" class="form-control" />
               </div>
             </div>
 

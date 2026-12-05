@@ -42,7 +42,7 @@
               required
               @change="onDeptChange"
             >
-              <option value="" disabled>Selecione o departamento de destino...</option>
+              <option value="" disabled>{{ availableDepartments.length ? 'Selecione o departamento de destino' : 'Nenhum departamento disponível' }}</option>
               <option
                 v-for="dept in availableDepartments"
                 :key="dept.id"
@@ -148,17 +148,6 @@ const selectedDeptName = ref('')
 const selectedUserId = ref('')
 const transferNote = ref('')
 
-const fallbackDepartments = [
-  { id: '1', name: 'B3 Eletrônica', color: '#2563eb' },
-  { id: '2', name: 'Comercial', color: '#10b981' },
-  { id: '3', name: 'Comercial eletrônica', color: '#06b6d4' },
-  { id: '4', name: 'Financeiro', color: '#f59e0b' },
-  { id: '5', name: 'Operacional', color: '#8b5cf6' },
-  { id: '6', name: 'Recursos Humanos', color: '#ec4899' },
-  { id: '7', name: 'Suporte Técnico', color: '#ea580c' },
-  { id: '8', name: 'Suprimentos', color: '#64748b' }
-]
-
 onMounted(async () => {
   try {
     if (!settingsStore.departments || settingsStore.departments.length === 0) {
@@ -178,12 +167,7 @@ onMounted(async () => {
   }
 })
 
-const availableDepartments = computed(() => {
-  if (settingsStore.departments && settingsStore.departments.length > 0) {
-    return settingsStore.departments
-  }
-  return fallbackDepartments
-})
+const availableDepartments = computed(() => settingsStore.departments)
 
 const departmentUsers = computed(() => {
   const list = usersList.value || []
