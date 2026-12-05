@@ -379,6 +379,18 @@ ALTER TABLE internal_conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE internal_conversation_participants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE internal_messages ENABLE ROW LEVEL SECURITY;
 
+-- O backend usa exclusivamente a chave service_role para acessar o schema public.
+-- Concede somente operações de dados ao backend; RLS continua ativado nas tabelas.
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO service_role;
+
+-- Mantém os privilégios em tabelas e sequências public criadas futuramente.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO service_role;
+
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
 VALUES ('chat-media', 'chat-media', false, 26214400)
 ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = EXCLUDED.file_size_limit;
