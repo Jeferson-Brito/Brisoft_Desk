@@ -1,5 +1,21 @@
 <template>
   <section class="empty-chat">
+    <div v-if="!hasTickets && !whatsappConnected" class="whatsapp-setup-state">
+      <div class="whatsapp-setup-icon" aria-hidden="true">
+        <i class="ri-whatsapp-line"></i>
+        <span><i class="ri-close-line"></i></span>
+      </div>
+      <h3>Conecte seu WhatsApp para começar</h3>
+      <p>Conecte o WhatsApp da empresa para enviar e receber mensagens pelo Brisoft Desk.</p>
+      <RouterLink v-if="canManageWhatsApp" class="whatsapp-setup-button" to="/configuracoes?tab=conexoes">
+        <i class="ri-link-m"></i>
+        <span>Conectar WhatsApp</span>
+        <i class="ri-arrow-right-line" aria-hidden="true"></i>
+      </RouterLink>
+      <p v-else class="whatsapp-admin-hint">Peça a um administrador da empresa para conectar o WhatsApp em Configurações → Conexões.</p>
+    </div>
+
+    <template v-else>
     <div v-if="!hasTickets" class="pulse-stage" aria-hidden="true">
       <div class="pulse-ring ring-1"></div>
       <div class="pulse-ring ring-2"></div>
@@ -49,11 +65,16 @@
     <h3>{{ hasTickets ? 'Selecione uma conversa' : 'Nenhum atendimento na fila' }}</h3>
     <p v-if="hasTickets">Escolha um atendimento na lista ao lado para abrir a conversa.</p>
     <p v-else>Os novos atendimentos aparecerão aqui. Para iniciar uma conversa, clique em <strong>Novo atendimento</strong>.</p>
+    </template>
   </section>
 </template>
 
 <script setup>
-defineProps({ hasTickets: Boolean })
+defineProps({
+  hasTickets: Boolean,
+  whatsappConnected: Boolean,
+  canManageWhatsApp: Boolean
+})
 </script>
 
 <style scoped>
@@ -80,6 +101,16 @@ defineProps({ hasTickets: Boolean })
 .empty-chat h3 { margin: 0; font-size: 17px; font-weight: 600; color: #1e293b; }
 .empty-chat p { max-width: 36ch; margin: 8px 0 0; font-size: 14px; line-height: 1.55; color: #526173; }
 .empty-chat strong { font-weight: 600; }
+.whatsapp-setup-state { display: grid; justify-items: center; max-width: 390px; animation: setup-state-enter .35s ease both; }
+.whatsapp-setup-icon { position: relative; display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 18px; border: 1px solid #dbe4ee; border-radius: 22px; background: #f8fafc; color: #64748b; font-size: 32px; }
+.whatsapp-setup-icon > span { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 23px; height: 23px; border: 2px solid #fff; border-radius: 50%; background: #ef4444; color: #fff; font-size: 15px; }
+.whatsapp-setup-state h3 { color: #1e293b; font-size: 18px; font-weight: 650; }
+.whatsapp-setup-state p { max-width: 38ch; margin-top: 8px; color: #64748b; font-size: 14px; line-height: 1.6; }
+.whatsapp-setup-button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 42px; margin-top: 20px; padding: 0 16px; border: 1px solid #059669; border-radius: 10px; background: #059669; color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 4px 10px rgba(5, 150, 105, .15); transition: background .18s ease, transform .18s ease, box-shadow .18s ease; }
+.whatsapp-setup-button:hover { transform: translateY(-1px); background: #047857; box-shadow: 0 7px 16px rgba(5, 150, 105, .2); }
+.whatsapp-setup-button:focus-visible { outline: 3px solid rgba(5, 150, 105, .25); outline-offset: 3px; }
+.whatsapp-setup-state .whatsapp-admin-hint { margin-top: 18px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafc; color: #64748b; font-size: 12px; }
+@keyframes setup-state-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 .pulse-stage {
   position: relative;
   width: 240px;
@@ -354,5 +385,6 @@ defineProps({ hasTickets: Boolean })
 
 @media (prefers-reduced-motion: reduce) {
   .pulse-stage *, .pulse-stage *::before, .pulse-stage *::after { animation: none !important; }
+  .whatsapp-setup-state, .whatsapp-setup-button { animation: none !important; transition: none !important; }
 }
 </style>

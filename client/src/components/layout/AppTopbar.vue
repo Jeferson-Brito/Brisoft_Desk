@@ -82,6 +82,30 @@
           </div>
         </Transition>
       </div>
+      <RouterLink
+        v-if="auth.canManageTeam"
+        to="/configuracoes?tab=conexoes"
+        class="whatsapp-status-link"
+        :class="`is-${whatsappIndicator.status}`"
+        :title="whatsappIndicator.title"
+        :aria-label="whatsappIndicator.title"
+      >
+        <span class="whatsapp-status-icon"><i class="ri-whatsapp-line" aria-hidden="true"></i></span>
+        <span class="whatsapp-status-copy">{{ whatsappIndicator.label }}</span>
+        <span class="whatsapp-status-dot" aria-hidden="true"></span>
+      </RouterLink>
+      <div
+        v-else
+        class="whatsapp-status-link whatsapp-status-indicator"
+        :class="`is-${whatsappIndicator.status}`"
+        :title="`${whatsappIndicator.title} Solicite a conexão a um administrador.`"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="whatsapp-status-icon"><i class="ri-whatsapp-line" aria-hidden="true"></i></span>
+        <span class="whatsapp-status-copy">{{ whatsappIndicator.label }}</span>
+        <span class="whatsapp-status-dot" aria-hidden="true"></span>
+      </div>
       <!-- Indicador com Stack de Avatares -->
       <div class="online-users-wrapper" ref="onlineUsersDropdownRef">
         <button
@@ -343,6 +367,17 @@ const onlineCount = computed(() => {
 
 const totalTicketsCount = computed(() => {
   return (ticketStore.visibleTickets || []).filter(t => t.status !== 'finalizado').length
+})
+
+const whatsappIndicator = computed(() => {
+  const status = String(ui.whatsappStatus || 'disconnected').toLowerCase()
+  if (status === 'connected') {
+    return { status: 'connected', label: 'WhatsApp conectado', title: 'WhatsApp conectado. Clique para gerenciar as conexões.' }
+  }
+  if (status === 'connecting' || status === 'scan_qr' || status === 'qr') {
+    return { status: 'pending', label: 'WhatsApp pendente', title: 'O WhatsApp está aguardando conexão. Clique para abrir as conexões.' }
+  }
+  return { status: 'disconnected', label: 'WhatsApp desconectado', title: 'Nenhum WhatsApp conectado. Clique para conectar uma conta.' }
 })
 
 const previewAvatars = computed(() => {
@@ -640,6 +675,34 @@ onUnmounted(() => {
   margin-left: auto; /* Garante que fique SEMPRE alinhado na extrema direita */
   flex-shrink: 0;
 }
+
+.whatsapp-status-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #fff;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color .16s ease, background .16s ease, color .16s ease;
+}
+.whatsapp-status-link:hover { border-color: #cbd5e1; background: #f8fafc; }
+.whatsapp-status-icon { display: grid; place-items: center; font-size: 17px; }
+.whatsapp-status-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+.whatsapp-status-link.is-connected { border-color: #bbf7d0; color: #047857; }
+.whatsapp-status-link.is-connected .whatsapp-status-dot { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .12); }
+.whatsapp-status-link.is-pending { border-color: #fde68a; color: #a16207; }
+.whatsapp-status-link.is-pending .whatsapp-status-dot { background: #f59e0b; animation: whatsapp-status-pulse 1.5s ease-in-out infinite; }
+.whatsapp-status-link.is-disconnected { border-color: #fecaca; color: #b91c1c; }
+.whatsapp-status-link.is-disconnected .whatsapp-status-dot { background: #ef4444; }
+.whatsapp-status-link:focus-visible { outline: 3px solid rgba(5, 150, 105, .2); outline-offset: 2px; }
+@keyframes whatsapp-status-pulse { 50% { opacity: .45; box-shadow: 0 0 0 4px rgba(245, 158, 11, .12); } }
 
 .topbar-help-btn {
   display: inline-flex;
@@ -984,6 +1047,8 @@ onUnmounted(() => {
     gap: 8px;
     margin-left: auto;
   }
+  .whatsapp-status-link { width: 34px; min-width: 34px; justify-content: center; padding: 0; }
+  .whatsapp-status-copy, .whatsapp-status-dot { display: none; }
   .topbar-user-avatar {
     width: 32px;
     height: 32px;
@@ -1006,6 +1071,10 @@ onUnmounted(() => {
     display: inline-flex;
     align-items: center;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whatsapp-status-link, .whatsapp-status-link .whatsapp-status-dot { animation: none !important; transition: none !important; }
 }
 
 .topbar-user-avatar-btn {

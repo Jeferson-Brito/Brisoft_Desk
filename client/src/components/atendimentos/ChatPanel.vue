@@ -192,7 +192,12 @@
     <!-- Mensagens do Chat -->
     <div class="chat-messages-container" id="chatMessagesBox" ref="msgBoxRef">
       <!-- Empty state com animação moderna quando nenhum chat está aberto -->
-      <EmptyChatAnimation v-if="!ticket" :has-tickets="ticketStore.visibleTickets.some(item => item.status !== 'finalizado')" />
+      <EmptyChatAnimation
+        v-if="!ticket"
+        :has-tickets="ticketStore.visibleTickets.some(item => item.status !== 'finalizado')"
+        :whatsapp-connected="ui.whatsappStatus === 'connected'"
+        :can-manage-whats-app="authStore.canManageTeam"
+      />
 
       <!-- Histórico de Mensagens agrupado por data com Sticky Header do WhatsApp -->
       <div v-else-if="ticketStore.isLoadingMessages(ticket.id) && visibleMessages.length === 0" class="conversation-loading">
