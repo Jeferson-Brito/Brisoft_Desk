@@ -95,10 +95,10 @@ function companySlug(value) {
 async function buildAppSession(user) {
   const department_name = user.departments?.name || null;
   const department_color = user.departments?.color || null;
-  const resolved = user.company_id
-    ? await runWithTenant(user, () => enrichUserAccess({ ...user, department_name, department_color }))
-    : await enrichUserAccess({ ...user, department_name, department_color });
   const { password_hash, ...publicUser } = user;
+  const resolved = user.company_id
+    ? await runWithTenant(user, () => enrichUserAccess({ ...publicUser, department_name, department_color }))
+    : await enrichUserAccess({ ...publicUser, department_name, department_color });
   Object.assign(publicUser, resolved, { department_name, department_color });
   if (user.company_id) await runWithTenant(user, () => userCargoService.enrichUserWithCargo(publicUser));
   else await userCargoService.enrichUserWithCargo(publicUser);
@@ -243,6 +243,13 @@ class AuthController {
 
       if (error) throw error;
       if (!users || users.length === 0) {
+        // A confirmação pode ter sido aberta em outro dispositivo sem concluir o callback.
+        if (isSaasTenancyEnabled() && publicAuthClient) {
+          const { data, error: providerError } = await publicAuthClient.auth.signInWithPassword({ email, password });
+          if (!providerError && data?.session?.access_token) {
+            return this.sso({ headers: { authorization: 'Bearer ' + data.session.access_token }, body: {}, ip: req.ip }, res);
+          }
+        }
         return res.status(401).json({ success: false, error: 'Credenciais inválidas.' });
       }
 
