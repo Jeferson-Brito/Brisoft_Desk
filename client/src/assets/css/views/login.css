@@ -607,16 +607,6 @@
 }
 .auth-support-row { font-size:12px; }
 .auth-terms-link { margin-inline-start: 12px; }
-.demo-entry-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 14px;
-  color: #047857;
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .auth-signup-locked { margin:0 0 10px; color:#718096; font-size:11px; line-height:1.45; }
 
 .support-link {
