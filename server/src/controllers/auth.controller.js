@@ -17,6 +17,7 @@ const { randomUUID } = require('node:crypto');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES = '24h';
+const TERMS_VERSION = '2026-12-06';
 
 function sanitizePhone(val) {
   if (!val || typeof val !== 'string') return null;
@@ -179,6 +180,16 @@ class AuthController {
           return res.json({ success: true, needs_company: true, suggested_name: metadataName });
         }
 
+        const acceptedVersion = req.body?.terms_version ??
+          (googleRegistration ? null : identity.user_metadata?.terms_version);
+        if (acceptedVersion !== TERMS_VERSION) {
+          return res.status(422).json({
+            success: false,
+            code: 'TERMS_ACCEPTANCE_REQUIRED',
+            error: 'Leia e aceite os Termos de Uso para concluir o cadastro.'
+          });
+        }
+
         const companyName = normalizeCompanyName(googleRegistration
           ? req.body?.company_name
           : identity.user_metadata?.company_name);
@@ -202,6 +213,8 @@ class AuthController {
           is_active: true,
           is_temporary: false,
           status: 'online',
+          terms_version: TERMS_VERSION,
+          terms_accepted_at: new Date().toISOString(),
           onboarding_completed_at: null
         }).select('id, name, email, role, company_id, auth_user_id, onboarding_completed_at, department_id, avatar_url, status, is_active, is_temporary, phone, departments!users_department_id_fkey(id, name, color)').single();
         if (created.error || !created.data) {
@@ -273,7 +286,11 @@ class AuthController {
         if (isSaasTenancyEnabled() && publicAuthClient) {
           const { data, error: providerError } = await publicAuthClient.auth.signInWithPassword({ email, password });
           if (!providerError && data?.session?.access_token) {
-            return this.sso({ headers: { authorization: 'Bearer ' + data.session.access_token }, body: { intent: 'email_signup' }, ip: req.ip }, res);
+            return this.sso({
+              headers: { authorization: 'Bearer ' + data.session.access_token },
+              body: { intent: 'email_signup', terms_version: req.body.terms_version },
+              ip: req.ip
+            }, res);
           }
         }
         return res.status(401).json({ success: false, error: 'Credenciais inválidas.' });

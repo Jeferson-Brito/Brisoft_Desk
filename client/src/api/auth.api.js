@@ -3,8 +3,8 @@ import http from './http'
 export const authApi = {
   publicConfig: () => http.get('/auth/config'),
 
-  login: (email, password) =>
-    http.post('/auth/login', { email, password }),
+  login: (email, password, termsVersion) =>
+    http.post('/auth/login', { email, password, terms_version: termsVersion }),
 
   exchangeSupabaseSession: (accessToken, payload) =>
     http.post('/auth/sso', payload, { headers: { Authorization: `Bearer ${accessToken}` } }),

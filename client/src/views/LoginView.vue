@@ -179,6 +179,12 @@
             </button>
           </div>
 
+          <TermsAcceptance
+            v-if="authMode === 'register' || loginNeedsTerms"
+            v-model="acceptedTerms"
+            :disabled="loading"
+          />
+
           <!-- Mensagem de erro / feedback -->
           <div v-if="successMsg" class="auth-success-banner" role="status">
             <i class="ri-mail-check-line"></i><span>{{ successMsg }}</span>
@@ -223,6 +229,7 @@
             <button type="button" class="support-link" @click="handleSupport">Fale com o suporte</button>
           </div>
           <RouterLink class="support-link" :to="{ name: 'privacy_policy' }">Política de Privacidade</RouterLink>
+          <RouterLink class="support-link auth-terms-link" :to="{ name: 'terms_of_use' }">Termos de Uso</RouterLink>
         </div>
       </div>
       </Transition>
@@ -231,11 +238,13 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.store'
 import { useSocket }    from '@/composables/useSocket'
 import { authApi } from '@/api/auth.api'
+import { TERMS_VERSION } from '@/api/terms-version'
+import TermsAcceptance from '@/components/TermsAcceptance.vue'
 import { getSaasAuthStatus, getSupabaseAuthClient, setGoogleAuthIntent } from '@/api/supabase-auth'
 import logoDarkUrl from '@/assets/img/logo_tema_escuro.png'
 import logoLightUrl from '@/assets/img/logo_tema_claro.png'
@@ -258,9 +267,16 @@ const authMode     = computed(() => route.name === 'register' ? 'register' : 'lo
 const saasAuthEnabled = ref(false)
 const companyName  = ref('')
 const fullName     = ref('')
+const acceptedTerms = ref(false)
+const loginNeedsTerms = ref(false)
 const currentYear  = new Date().getFullYear()
 
 const isInactivityLogout = computed(() => route.query.reason === 'inactivity')
+
+watch(authMode, () => {
+  acceptedTerms.value = false
+  loginNeedsTerms.value = false
+})
 
 onMounted(async () => {
   saasAuthEnabled.value = await getSaasAuthStatus()
@@ -289,7 +305,8 @@ async function handleSubmit() {
 
   try {
     const cleanEmail = email.value.trim()
-    const result = await auth.login(cleanEmail, password.value)
+    const termsVersion = loginNeedsTerms.value && acceptedTerms.value ? TERMS_VERSION : undefined
+    const result = await auth.login(cleanEmail, password.value, termsVersion)
 
     if (result.success) {
       // Salvar ou limpar e-mail lembrado
@@ -306,6 +323,10 @@ async function handleSubmit() {
       const defaultDest = auth.isAdmin ? { name: 'dashboard' } : { name: 'atendimentos' }
       await router.replace(redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : defaultDest)
     } else {
+      if (result.code === 'TERMS_ACCEPTANCE_REQUIRED') {
+        loginNeedsTerms.value = true
+        acceptedTerms.value = false
+      }
       errorMsg.value = result.error || 'E-mail ou senha incorretos. Tente novamente.'
     }
   } catch (err) {
@@ -328,6 +349,10 @@ function toggleAuthMode() {
 }
 
 async function handleEmailRegistration() {
+  if (!acceptedTerms.value) {
+    errorMsg.value = 'Aceite os Termos de Uso para concluir o cadastro.'
+    return
+  }
   if (!saasAuthEnabled.value) {
     infoMsg.value = 'O cadastro por e-mail ainda está em preparação. A conta não será criada até a ativação do Supabase.'
     errorMsg.value = ''
@@ -348,7 +373,11 @@ async function handleEmailRegistration() {
       email: cleanEmail,
       password: password.value,
       options: {
-        data: { full_name: fullName.value.trim(), company_name: companyName.value.trim() },
+        data: {
+          full_name: fullName.value.trim(),
+          company_name: companyName.value.trim(),
+          terms_version: TERMS_VERSION
+        },
         emailRedirectTo: `${window.location.origin}/auth/callback`
       }
     })

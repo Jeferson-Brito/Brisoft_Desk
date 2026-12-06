@@ -128,9 +128,9 @@ export const useAuthStore = defineStore('auth', () => {
     stopInactivityTracker()
   }
 
-  async function login(email, password) {
+  async function login(email, password, termsVersion) {
     try {
-      const { data } = await authApi.login(email, password)
+      const { data } = await authApi.login(email, password, termsVersion)
       if (data.success && data.token) {
         setSession(data.token, data.user)
         return { success: true }
@@ -138,7 +138,7 @@ export const useAuthStore = defineStore('auth', () => {
       return { success: false, error: data.error || 'E-mail ou senha incorretos.' }
     } catch (err) {
       if (err.response?.data?.error) {
-        return { success: false, error: err.response.data.error }
+        return { success: false, error: err.response.data.error, code: err.response.data.code }
       }
       if (err.response?.status === 401) {
         return { success: false, error: 'E-mail ou senha incorretos. Verifique suas credenciais.' }

@@ -1,8 +1,8 @@
 <template>
-  <main class="privacy-page">
-    <article class="privacy-document" aria-labelledby="privacy-title">
+  <main class="legal-page">
+    <article class="legal-document" aria-labelledby="privacy-title">
       <header>
-        <img class="privacy-logo" :src="logo" alt="Brisoft Desk" width="170" />
+        <img class="legal-logo" :src="logo" alt="Brisoft Desk" width="170" />
         <h1 id="privacy-title">Política de Privacidade</h1>
         <p>Última atualização em <time datetime="2026-12-06">6 de dezembro de 2026</time>.</p>
       </header>
@@ -45,7 +45,7 @@
         <p>Você pode pedir confirmação do tratamento, acesso, correção e, quando aplicável, exclusão, anonimização, bloqueio, portabilidade e informações sobre compartilhamento. Também pode revogar o consentimento quando essa for a base do tratamento. Para fazer um pedido ou tirar dúvidas, escreva para <a href="mailto:deskbrisoft@gmail.com">deskbrisoft@gmail.com</a>. Podemos pedir informações para confirmar sua identidade. Se o pedido envolver um atendimento conduzido por outra empresa, procure também a empresa que recebeu sua mensagem.</p>
       </section>
     </article>
-    <nav class="privacy-navigation" aria-label="Navegação da política">
+    <nav class="legal-navigation" aria-label="Navegação da política">
       <RouterLink :to="{ name: 'login' }">Voltar ao Brisoft Desk</RouterLink>
     </nav>
   </main>
@@ -67,44 +67,4 @@ onUnmounted(() => {
 })
 </script>
 
-<style scoped>
-.privacy-page {
-  flex: 1 1 100%;
-  align-self: stretch;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  overflow-y: auto;
-  padding: clamp(20px, 5vw, 64px) 16px;
-  background: #f8faf9;
-  color: #273832;
-}
-
-.privacy-document,
-.privacy-navigation {
-  max-width: 820px;
-  margin: 0 auto;
-}
-
-.privacy-document {
-  padding: clamp(22px, 5vw, 56px);
-  background: white;
-  border: 1px solid #dbe7e1;
-  border-radius: 18px;
-  font-size: 1rem;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-
-.privacy-logo { display: block; height: auto; margin-bottom: 24px; }
-h1 { margin: 0; color: #173e32; font-size: clamp(1.8rem, 5vw, 2.6rem); line-height: 1.2; }
-h2 { margin: 0 0 8px; color: #173e32; font-size: 1.2rem; }
-p { margin: 0 0 12px; }
-header p { margin: 8px 0 24px; color: #52655d; }
-section { margin-top: 24px; }
-ul { padding-inline-start: 22px; }
-li + li { margin-top: 8px; }
-a { color: #00664c; text-decoration: underline; }
-.privacy-navigation { padding: 16px 4px 0; }
-</style>
+<style scoped src="@/assets/css/views/legal.css"></style>

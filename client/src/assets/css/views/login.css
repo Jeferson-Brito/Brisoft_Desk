@@ -606,6 +606,7 @@
   margin-bottom: 10px;
 }
 .auth-support-row { font-size:12px; }
+.auth-terms-link { margin-inline-start: 12px; }
 .auth-signup-locked { margin:0 0 10px; color:#718096; font-size:11px; line-height:1.45; }
 
 .support-link {

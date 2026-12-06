@@ -25,11 +25,12 @@
           <label for="callbackCompany">Nome da empresa</label>
           <input id="callbackCompany" v-model.trim="companyName" required minlength="2" maxlength="160" autocomplete="organization" placeholder="Ex.: Minha Empresa" :disabled="loading" />
           <p>Você será administrador do espaço da sua empresa.</p>
+          <TermsAcceptance v-model="acceptedTerms" :disabled="loading" />
           <p v-if="error" class="callback-error" role="alert">{{ error }}</p>
           <button type="submit" :disabled="loading">{{ loading ? 'Criando conta…' : 'Concluir cadastro' }}</button>
           <button type="button" class="callback-secondary" :disabled="loading" @click="showStep(1)">Voltar</button>
         </form>
-        <RouterLink :to="{ name: 'privacy_policy' }" target="_blank" rel="noopener">Política de Privacidade</RouterLink>
+        <RouterLink v-if="step === 1" :to="{ name: 'privacy_policy' }" target="_blank" rel="noopener">Política de Privacidade</RouterLink>
         <button type="button" class="callback-cancel" :disabled="loading" @click="cancelRegistration">Cancelar cadastro</button>
       </template>
 
@@ -49,6 +50,8 @@ import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.store'
 import { authApi } from '@/api/auth.api'
+import { TERMS_VERSION } from '@/api/terms-version'
+import TermsAcceptance from '@/components/TermsAcceptance.vue'
 import { getSupabaseAuthClient, takeGoogleAuthIntent } from '@/api/supabase-auth'
 import logoUrl from '@/assets/img/logo_tema_claro.png'
 
@@ -63,6 +66,7 @@ const name = ref('')
 const email = ref('')
 const step = ref(1)
 const stepHeading = ref(null)
+const acceptedTerms = ref(false)
 let supabaseAuth
 let accessToken
 
@@ -113,7 +117,9 @@ onMounted(async () => {
   } catch (err) {
     accountMissing.value = err.response?.data?.code === 'ACCOUNT_NOT_REGISTERED'
     state.value = 'error'
-    error.value = err.response?.data?.error || err.message || 'Não foi possível validar sua conta.'
+    error.value = err.response?.data?.code === 'TERMS_ACCEPTANCE_REQUIRED'
+      ? 'Seu e-mail foi confirmado. Entre com seu e-mail e senha para revisar os Termos de Uso e concluir o cadastro.'
+      : err.response?.data?.error || err.message || 'Não foi possível validar sua conta.'
     await closeProviderSession()
   }
 })
@@ -131,12 +137,17 @@ function continueRegistration() {
 
 async function completeRegistration() {
   if (loading.value || !accessToken || companyName.value.length < 2 || name.value.length < 2) return
+  if (!acceptedTerms.value) {
+    error.value = 'Aceite os Termos de Uso para concluir o cadastro.'
+    return
+  }
   loading.value = true
   error.value = ''
   try {
     const { data } = await authApi.exchangeSupabaseSession(accessToken, {
       intent: 'google_register',
       complete_registration: true,
+      terms_version: TERMS_VERSION,
       company_name: companyName.value,
       name: name.value
     })
@@ -159,7 +170,7 @@ async function cancelRegistration() {
 </script>
 
 <style scoped>
-.auth-callback-page { width:100%; min-height:0; height:100%; overflow-y:auto; display:grid; place-items:center; padding:24px; background:#f7f9fc; color:#172033; }
+.auth-callback-page { width:100%; min-height:0; height:100%; overflow-y:auto; display:grid; place-items:safe center; padding:24px; background:#f7f9fc; color:#172033; }
 .auth-callback-card { width:min(100%,440px); padding:34px; display:flex; flex-direction:column; align-items:center; text-align:center; border:1px solid #e2e8f0; border-radius:16px; background:#fff; box-shadow:0 12px 38px rgba(15,23,42,.07); }
 .auth-callback-card>img { width:160px; height:auto; object-fit:contain; margin-bottom:24px; }
 .auth-callback-card h1 { margin:0 0 8px; font-size:21px; line-height:1.25; color:#172033; }
@@ -168,7 +179,7 @@ async function cancelRegistration() {
 .callback-error-icon { width:44px; height:44px; margin-bottom:14px; display:grid; place-items:center; border-radius:13px; background:#fff1f0; color:#c24135; font-size:22px; }
 .callback-company-form { width:100%; display:grid; gap:8px; margin-top:22px; text-align:left; }
 .callback-company-form label { margin-top:4px; color:#475569; font-size:12px; font-weight:650; }
-.callback-company-form input { height:42px; padding:0 12px; border:1px solid #d8e0e9; border-radius:9px; outline:none; font:inherit; font-size:13px; }
+.callback-company-form > input { height:42px; padding:0 12px; border:1px solid #d8e0e9; border-radius:9px; outline:none; font:inherit; font-size:13px; }
 .callback-company-form input:focus { border-color:#059669; box-shadow:0 0 0 3px rgba(5,150,105,.1); }
 .callback-company-form button { height:44px; margin-top:12px; border:0; border-radius:9px; background:#059669; color:#fff; font-size:13px; font-weight:700; cursor:pointer; }
 .callback-company-form button:disabled { opacity:.65; cursor:wait; }
