@@ -221,6 +221,7 @@
             <span>Precisa de ajuda? </span>
             <button type="button" class="support-link" @click="handleSupport">Fale com o suporte</button>
           </div>
+          <RouterLink class="support-link" :to="{ name: 'privacy_policy' }">Política de Privacidade</RouterLink>
         </div>
       </div>
     </div>
