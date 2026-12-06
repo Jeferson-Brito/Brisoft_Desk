@@ -1,5 +1,5 @@
 <template>
-  <div class="login-split-page">
+  <div class="login-split-page" :class="{ 'is-registering': authMode === 'register' }">
     <!-- ─── 1. Coluna da Esquerda: Painel de Branding & Marketing ─────────── -->
     <div class="login-brand-panel">
       <!-- Camadas de fundo com malha e ondas 3D sutis (FIXAS) -->
@@ -70,14 +70,15 @@
     </div>
 
     <!-- ─── 2. Coluna da Direita: Formulário de Autenticação ────────────────── -->
-    <div class="login-auth-panel">
-      <div class="auth-form-card">
+    <div ref="authPanel" class="login-auth-panel">
+      <Transition name="auth-mode" mode="out-in" @after-enter="focusAuthHeading">
+      <div :key="authMode" class="auth-form-card">
         <!-- Logo visível apenas no Mobile -->
         <div class="mobile-brand-header">
           <img :src="logoLightUrl" alt="Brisoft Desk" class="mobile-logo-img" />
         </div>
 
-        <h2 class="auth-card-title">{{ authMode === 'login' ? 'Bem-vindo de volta' : 'Crie o espaço da sua empresa' }}</h2>
+        <h2 class="auth-card-title" tabindex="-1">{{ authMode === 'login' ? 'Bem-vindo de volta' : 'Crie o espaço da sua empresa' }}</h2>
         <p class="auth-card-subtitle">{{ authMode === 'login' ? 'Acesse sua conta para continuar no painel de atendimento.' : 'Comece a organizar os atendimentos e convide sua equipe depois.' }}</p>
 
         <div class="auth-provider-area">
@@ -214,7 +215,7 @@
         <div class="auth-card-footer">
           <div class="auth-mode-switch">
             <span>{{ authMode === 'login' ? 'Ainda não tem conta?' : 'Já tem uma conta?' }} </span>
-            <button type="button" class="support-link" @click="toggleAuthMode">{{ authMode === 'login' ? 'Criar conta' : 'Entrar' }}</button>
+            <button type="button" class="support-link" :disabled="loading" @click="toggleAuthMode">{{ authMode === 'login' ? 'Criar conta' : 'Entrar' }}</button>
           </div>
           <p v-if="!saasAuthEnabled" class="auth-signup-locked">Cadastro e acesso com Google em preparação.</p>
           <div class="auth-support-row">
@@ -224,6 +225,7 @@
           <RouterLink class="support-link" :to="{ name: 'privacy_policy' }">Política de Privacidade</RouterLink>
         </div>
       </div>
+      </Transition>
     </div>
   </div>
 </template>
@@ -240,6 +242,7 @@ import logoLightUrl from '@/assets/img/logo_tema_claro.png'
 
 const router   = useRouter()
 const route    = useRoute()
+const authPanel = ref(null)
 const auth     = useAuthStore()
 const socket   = useSocket()
 
@@ -310,6 +313,11 @@ async function handleSubmit() {
   } finally {
     loading.value = false
   }
+}
+
+function focusAuthHeading(card) {
+  if (authPanel.value) authPanel.value.scrollTop = 0
+  card.querySelector('.auth-card-title')?.focus({ preventScroll: true })
 }
 
 function toggleAuthMode() {

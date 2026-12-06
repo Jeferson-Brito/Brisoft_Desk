@@ -50,12 +50,28 @@
 /* Efeito de Ondas e Malha Abstrata 3D ao Fundo */
 .brand-mesh-bg {
   position: absolute;
-  inset: 0;
+  inset: -8%;
   background:
     radial-gradient(ellipse 70% 55% at 85% 75%, rgba(16, 185, 129, 0.28) 0%, transparent 65%),
     radial-gradient(ellipse 60% 45% at 15% 20%, rgba(52, 211, 153, 0.18) 0%, transparent 60%),
     radial-gradient(circle at 50% 50%, rgba(5, 150, 105, 0.12) 0%, transparent 70%);
   pointer-events: none;
+  transition: transform 650ms ease-in-out;
+  animation: login-brand-glow 3s ease-out both;
+}
+
+.is-registering .brand-mesh-bg {
+  transform: translate(-5%, 4%);
+}
+
+@keyframes login-brand-glow {
+  from { opacity: 0.4; scale: 1.08; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes login-brand-reveal {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .brand-curves-bg {
@@ -101,6 +117,7 @@
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
+  animation: login-brand-reveal 450ms ease-out both;
 }
 
 .brand-logo-img {
@@ -122,6 +139,7 @@
 .brand-hero-section {
   margin: auto 0;
   padding: 10px 0;
+  animation: login-brand-reveal 550ms 80ms ease-out both;
 }
 
 /* Título de Destaque */
@@ -217,10 +235,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   padding: 40px 48px;
   box-sizing: border-box;
-  overflow-y: auto;
+  overflow: hidden auto;
 }
 
 .mobile-brand-header {
@@ -233,6 +250,26 @@
   max-width: 410px;
   display: flex;
   flex-direction: column;
+  flex: 0 0 auto;
+  margin-block: auto;
+}
+
+.auth-mode-enter-active {
+  transition: opacity 240ms ease-out, transform 240ms ease-out;
+}
+
+.auth-mode-leave-active {
+  transition: opacity 120ms ease-in, transform 120ms ease-in;
+}
+
+.auth-mode-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.auth-mode-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 
 .auth-card-title {
@@ -561,7 +598,13 @@
 .auth-success-banner i { font-size:16px; flex:none; }
 .auth-info-banner { display:flex; align-items:flex-start; gap:8px; margin:0 0 13px; padding:10px 12px; border:1px solid #bfdbfe; border-radius:8px; background:#eff6ff; color:#1e40af; font-size:12px; line-height:1.45; }
 .auth-info-banner i { font-size:16px; flex:none; }
-.auth-mode-switch { margin-bottom:10px; }
+.auth-mode-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 10px;
+}
 .auth-support-row { font-size:12px; }
 .auth-signup-locked { margin:0 0 10px; color:#718096; font-size:11px; line-height:1.45; }
 
@@ -578,6 +621,26 @@
 .support-link:hover {
   color: #047857;
   text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-mesh-bg,
+  .brand-header-box,
+  .brand-hero-section {
+    animation: none;
+  }
+
+  .brand-mesh-bg,
+  .auth-mode-enter-active,
+  .auth-mode-leave-active {
+    transition: none;
+  }
+
+  .auth-mode-enter-from,
+  .auth-mode-leave-to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
