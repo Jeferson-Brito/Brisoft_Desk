@@ -56,7 +56,6 @@ async function findContactByPhone(phone) {
 }
 
 async function saveConfirmedContact(phone, name) {
-  console.log(`[Contatos] Tentando salvar contato | nome="${name}" | phone="${phone}"`);
   if (!isSupabaseConfigured()) {
     console.warn('[Contatos] Supabase não configurado — contato não salvo.');
     throw new Error('Banco de dados indisponível.');

@@ -6,8 +6,10 @@ const { supabase, isSupabaseConfigured } = require('../config/supabase');
 const { LEGACY_COMPANY_ID, getCompanyId } = require('./tenant-context');
 
 const MEDIA_BUCKET = process.env.SUPABASE_MEDIA_BUCKET || 'chat-media';
+const MEDIA_DIR = path.join(__dirname, '../../public/media');
 const SESSION_BUCKET = process.env.SUPABASE_SESSION_BUCKET || 'whatsapp-sessions';
 const SESSION_SNAPSHOT_FILE = '_session_snapshot.json.gz';
+const ENCRYPTED_SESSION_FILE = '_session_snapshot.v2';
 const SESSION_BACKUP_SKIP = new Set(['message-retry-cache.json', 'lid-map.json']);
 const SESSION_CONCURRENCY = Math.max(2, Math.min(32, Number.parseInt(process.env.WHATSAPP_SESSION_STORAGE_CONCURRENCY, 10) || 12));
 
@@ -28,6 +30,32 @@ async function mapWithConcurrency(items, concurrency, task) {
 const { promisify } = require('util');
 const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
+
+function sessionKey() {
+  const encoded = process.env.WHATSAPP_SESSION_ENCRYPTION_KEY;
+  if (!encoded) return null;
+  const key = Buffer.from(encoded, 'base64');
+  if (key.length !== 32 || key.toString('base64') !== encoded) {
+    throw new Error('WHATSAPP_SESSION_ENCRYPTION_KEY deve conter 32 bytes em base64.');
+  }
+  return key;
+}
+
+function encryptSessionSnapshot(buffer, accountId, key) {
+  const nonce = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
+  cipher.setAAD(Buffer.from(String(accountId)));
+  const data = Buffer.concat([cipher.update(buffer), cipher.final()]);
+  return Buffer.concat([nonce, cipher.getAuthTag(), data]);
+}
+
+function decryptSessionSnapshot(buffer, accountId, key) {
+  if (!key) throw new Error('A chave de criptografia é necessária para restaurar a sessão.');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, buffer.subarray(0, 12));
+  decipher.setAAD(Buffer.from(String(accountId)));
+  decipher.setAuthTag(buffer.subarray(12, 28));
+  return Buffer.concat([decipher.update(buffer.subarray(28)), decipher.final()]);
+}
 
 function createSessionSnapshot(files) {
   const normalized = files.map(file => ({ name: path.basename(file.name), data: file.buffer.toString('base64') }));
@@ -84,6 +112,17 @@ function mediaObjectPath(filename) {
   return companyId ? `${companyId}/${filename}` : filename;
 }
 
+function localMediaPath(filename) {
+  return path.join(MEDIA_DIR, mediaObjectPath(filename));
+}
+
+function readableLocalMediaPath(filename) {
+  const scoped = localMediaPath(filename);
+  return getCompanyId() === LEGACY_COMPANY_ID && !fs.existsSync(scoped)
+    ? path.join(MEDIA_DIR, filename)
+    : scoped;
+}
+
 async function uploadMedia(filename, buffer, contentType = 'application/octet-stream') {
   if (!storageEnabled()) return false;
   const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(mediaObjectPath(filename), buffer, { contentType, upsert: true, cacheControl: '86400' });
@@ -110,17 +149,24 @@ async function restoreSession(accountId, targetDir) {
     throw error;
   }
   await fs.promises.mkdir(targetDir, { recursive: true });
-  const snapshotItem = (data || []).find(item => item.name === SESSION_SNAPSHOT_FILE);
+  const encryptedItem = (data || []).find(item => item.name === ENCRYPTED_SESSION_FILE && item.id);
+  const snapshotItem = encryptedItem || (data || []).find(item => item.name === SESSION_SNAPSHOT_FILE);
   if (snapshotItem?.id) {
     try {
-      const { data: snapshotFile, error: snapshotError } = await supabase.storage.from(SESSION_BUCKET).download(`${prefix}/${SESSION_SNAPSHOT_FILE}`);
+      const { data: snapshotFile, error: snapshotError } = await supabase.storage.from(SESSION_BUCKET).download(`${prefix}/${snapshotItem.name}`);
       if (snapshotError || !snapshotFile) throw snapshotError || new Error('Pacote de sessão vazio.');
-      const files = await parseSessionSnapshotAsync(Buffer.from(await snapshotFile.arrayBuffer()));
+      const buffer = Buffer.from(await snapshotFile.arrayBuffer());
+      const files = await parseSessionSnapshotAsync(encryptedItem ? decryptSessionSnapshot(buffer, accountId, sessionKey()) : buffer);
       await mapWithConcurrency(files, SESSION_CONCURRENCY, file =>
         fs.promises.writeFile(path.join(targetDir, file.name), file.buffer)
       );
       return files.length;
     } catch (error) {
+      if (encryptedItem) {
+        throw Object.assign(new Error('Não foi possível restaurar a sessão criptografada. Verifique a chave do servidor.', { cause: error }), {
+          code: 'SESSION_RESTORE_FAILED'
+        });
+      }
       console.warn(`Pacote rápido da sessão ${prefix} indisponível; usando restauração compatível: ${error.message}`);
     }
   }
@@ -152,8 +198,14 @@ async function backupSession(accountId, sourceDir) {
 
   if (!snapshots.some(snapshot => snapshot.name === 'creds.json')) return 0;
   const packageBuffer = await createSessionSnapshotAsync(snapshots);
-  const { error } = await supabase.storage.from(SESSION_BUCKET).upload(`${accountId}/${SESSION_SNAPSHOT_FILE}`, packageBuffer, {
-    contentType: 'application/gzip', upsert: true, cacheControl: '0'
+  const key = sessionKey();
+  if (!key && process.env.NODE_ENV === 'production') {
+    throw new Error('Configure WHATSAPP_SESSION_ENCRYPTION_KEY para fazer backup da sessão.');
+  }
+  const filename = key ? ENCRYPTED_SESSION_FILE : SESSION_SNAPSHOT_FILE;
+  const data = key ? encryptSessionSnapshot(packageBuffer, accountId, key) : packageBuffer;
+  const { error } = await supabase.storage.from(SESSION_BUCKET).upload(`${accountId}/${filename}`, data, {
+    contentType: key ? 'application/octet-stream' : 'application/gzip', upsert: true, cacheControl: '0'
   });
   if (error) throw error;
   return snapshots.length;
@@ -189,6 +241,9 @@ async function cleanupMediaOlderThan(cutoffTimestamp) {
 
 module.exports = {
   MEDIA_BUCKET,
+  MEDIA_DIR,
+  localMediaPath,
+  readableLocalMediaPath,
   SESSION_BUCKET,
   storageEnabled,
   uploadMedia,
@@ -197,5 +252,5 @@ module.exports = {
   backupSession,
   deleteSession,
   cleanupMediaOlderThan,
-  _test: { createSessionSnapshot, parseSessionSnapshot, mapWithConcurrency, mediaObjectPath, SESSION_SNAPSHOT_FILE }
+  _test: { createSessionSnapshot, parseSessionSnapshot, encryptSessionSnapshot, decryptSessionSnapshot, mapWithConcurrency, mediaObjectPath, SESSION_SNAPSHOT_FILE }
 };

@@ -1,6 +1,6 @@
 <template>
   <div style="display:flex;flex-direction:column;gap:16px;">
-    <section v-if="auth.isAdmin" class="connection-card">
+    <section v-if="auth.user?.is_platform_admin" class="connection-card">
       <button class="connection-summary" type="button" @click="toggleServer">
         <span class="connection-icon server"><i class="fa-solid fa-server"></i></span>
         <span style="flex:1;text-align:left;">

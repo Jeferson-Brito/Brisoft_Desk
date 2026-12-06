@@ -219,6 +219,9 @@
 
         <!-- Rodapé do Card -->
         <div class="auth-card-footer">
+          <RouterLink class="demo-entry-link" :to="{ name: 'demo' }">
+            <i class="ri-play-circle-line" aria-hidden="true"></i> Experimentar demonstração
+          </RouterLink>
           <div class="auth-mode-switch">
             <span>{{ authMode === 'login' ? 'Ainda não tem conta?' : 'Já tem uma conta?' }} </span>
             <button type="button" class="support-link" :disabled="loading" @click="toggleAuthMode">{{ authMode === 'login' ? 'Criar conta' : 'Entrar' }}</button>

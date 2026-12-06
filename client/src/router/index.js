@@ -40,6 +40,7 @@ function lazyWithRetry(componentImport, retriesLeft = 2, interval = 350) {
 
 // Lazy loading resiliente com retry automático
 const LoginView             = lazyWithRetry(() => import('@/views/LoginView.vue'))
+const DemoView              = lazyWithRetry(() => import('@/views/DemoView.vue'))
 const PrivacyPolicyView     = lazyWithRetry(() => import('@/views/PrivacyPolicyView.vue'))
 const TermsOfUseView        = lazyWithRetry(() => import('@/views/TermsOfUseView.vue'))
 const AuthCallbackView      = lazyWithRetry(() => import('@/views/AuthCallbackView.vue'))
@@ -102,6 +103,7 @@ const routes = [
   // Rota pública
   { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
   { path: '/cadastro', name: 'register', component: LoginView, meta: { public: true } },
+  { path: '/demo', name: 'demo', component: DemoView, meta: { public: true } },
   { path: '/politica-de-privacidade', name: 'privacy_policy', component: PrivacyPolicyView, meta: { public: true } },
   { path: '/termos-de-uso', name: 'terms_of_use', component: TermsOfUseView, meta: { public: true } },
   { path: '/auth/callback', name: 'auth_callback', component: AuthCallbackView, meta: { public: true } },
@@ -168,6 +170,7 @@ const router = createRouter({
 router.beforeEach(async (to, from) => {
   const ui = useUiStore()
   ui.setNavigating(true)
+  if (to.name === 'demo') return
 
   // Ao mudar de aba/rota e voltar para atendimentos, o chat deve sempre iniciar minimizado
   if (from?.name && from.name !== to.name) {

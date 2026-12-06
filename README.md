@@ -7,14 +7,24 @@
 <p align="center">Central de atendimento via WhatsApp com chatbot, fila de conversas e painel para a equipe.</p>
 
 <p align="center">
-  <a href="https://ddesk.brisoft.com.br"><strong>Experimentar o Brisoft Desk em produção →</strong></a>
+  <a href="https://ddesk.brisoft.com.br/demo"><strong>Experimentar a demonstração</strong></a>
 </p>
 
 ## De onde veio a ideia
 
 Quando toda a equipe atende pelo WhatsApp, fica difícil saber quem está cuidando de cada conversa, quais clientes ainda aguardam e quanto tempo o atendimento levou. Criei o Brisoft Desk para reunir essas informações em um painel e automatizar a triagem antes de passar a conversa a um atendente. É um projeto pessoal de aprendizado e portfólio.
 
-## Como funciona
+## Como testar a demonstração
+
+Abra a [demo interativa](https://ddesk.brisoft.com.br/demo) para conhecer o produto sem cadastro. A Loja Horizonte já contém atendimentos e indicadores fictícios.
+
+1. No **Dashboard**, clique em **Simular mensagem** para acompanhar uma triagem de exemplo.
+2. Em **Atendimentos**, assuma a conversa, use uma resposta rápida e experimente transferi-la para outro departamento.
+3. Encerre o atendimento e confira a conversa no **Histórico** e o total atualizado no **Dashboard**.
+
+As alterações ficam na sessão da página e podem ser apagadas com **Reiniciar demo**. Todo o fluxo usa dados fictícios e um canal simulado.
+
+## Como funciona com WhatsApp conectado
 
 1. **Cadastre sua empresa** e confirme seu e-mail para entrar no espaço da equipe. O guia inicial explica como configurar o painel.
 2. **Conecte um WhatsApp** em **Configurações → Conexões**, escaneando o QR Code em **Aparelhos conectados** no celular.
@@ -40,7 +50,7 @@ O painel também inclui contatos, mensagens rápidas, chat interno e indicadores
 
 ## Rodar localmente
 
-Use Node.js 20.19 ou superior e configure o Supabase antes de testar o fluxo completo.
+Use Node.js 24 LTS e configure o Supabase antes de testar a integração real. Para abrir a demo local, basta iniciar o frontend e acessar `/demo`.
 
 1. Copie `server/.env.example` para `server/.env`. Preencha as variáveis do Supabase e configure o segredo de autenticação.
 2. Para um banco novo, use [supabase_fresh_install.sql](server/supabase_fresh_install.sql). Para habilitar cadastro público e espaços por empresa, siga o [guia de configuração](server/SAAS_SETUP.md) e as [migrações](server/migrations).

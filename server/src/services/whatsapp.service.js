@@ -14,7 +14,7 @@ const cloudStorage = require('./cloud-storage.service');
 const SESSION_ROOT = path.join(__dirname, '../../session_auth');
 const ACCOUNTS_ROOT = path.join(SESSION_ROOT, 'accounts');
 const SETTINGS_KEY = 'whatsapp_accounts';
-const MEDIA_DIR = path.join(__dirname, '../../public/media');
+const { MEDIA_DIR } = cloudStorage;
 const RETRY_CACHE_FILE = 'message-retry-cache.json';
 const ROUTING_MODE_GENERAL = 'general';
 const ROUTING_MODE_DEPARTMENT = 'department';
@@ -703,23 +703,24 @@ class WhatsAppService {
 
     const authDir = this.accountAuthDirectory(account);
     account.authDir = authDir;
-    fs.mkdirSync(authDir, { recursive: true });
-    loadLidMap(account);
-    if (!fs.existsSync(path.join(authDir, 'creds.json'))) {
-      try {
-        const restoreStartedAt = Date.now();
-        console.log(`[WhatsApp:${account.name}] restaurando sessão do armazenamento seguro...`);
-        let restored = await cloudStorage.restoreSession(this.accountStorageKey(account), authDir);
-        if (!restored && account.companyId === LEGACY_COMPANY_ID) {
-          restored = await cloudStorage.restoreSession(account.id, authDir);
-        }
-        if (restored) console.log(`[WhatsApp:${account.name}] sessão restaurada do armazenamento seguro (${restored} arquivos em ${((Date.now() - restoreStartedAt) / 1000).toFixed(1)}s).`);
-      } catch (error) {
-        console.warn(`[WhatsApp:${account.name}] não foi possível restaurar a sessão: ${error.message}`);
-      }
-    }
-
     try {
+      fs.mkdirSync(authDir, { recursive: true });
+      loadLidMap(account);
+      if (!fs.existsSync(path.join(authDir, 'creds.json'))) {
+        try {
+          const restoreStartedAt = Date.now();
+          console.log(`[WhatsApp:${account.name}] restaurando sessão do armazenamento seguro...`);
+          let restored = await cloudStorage.restoreSession(this.accountStorageKey(account), authDir);
+          if (!restored && account.companyId === LEGACY_COMPANY_ID) {
+            restored = await cloudStorage.restoreSession(account.id, authDir);
+          }
+          if (restored) console.log(`[WhatsApp:${account.name}] sessão restaurada do armazenamento seguro (${restored} arquivos em ${((Date.now() - restoreStartedAt) / 1000).toFixed(1)}s).`);
+        } catch (error) {
+          if (error.code === 'SESSION_RESTORE_FAILED') throw error;
+          console.warn(`[WhatsApp:${account.name}] não foi possível restaurar a sessão: ${error.message}`);
+        }
+      }
+
       const baileys = await import('@whiskeysockets/baileys');
       const { state, saveCreds } = await baileys.useMultiFileAuthState(authDir);
       account.bufferJSON = baileys.BufferJSON;
@@ -925,7 +926,6 @@ class WhatsAppService {
         account.status = 'connected';
         account.qrCode = null;
         account.initializing = false;
-        console.log(`[WhatsApp:${account.name}] conectado${account.phone ? ` (${account.phone})` : ''}.`);
         // Agenda o pacote após estabilização inicial para não travar a conexão
         scheduleSessionBackup(account, 5000);
         await this.saveConfigs().catch(error => console.warn(`[WhatsApp:${account.name}] falha ao salvar conexão: ${error.message}`));
@@ -1266,7 +1266,6 @@ class WhatsAppService {
       content.imageMessage?.caption || content.videoMessage?.caption ||
       content.documentMessage?.caption || media.fallbackText || '';
     const senderName = msg.pushName || null;
-    console.log(`[WhatsApp:${account.name}] mensagem recebida de ${senderName || `Cliente ${phone.slice(-4)}`}.`);
 
     const scopedSender = {
       sendMessage: (target, body) => this.sendMessage(target, body, account.id),
@@ -1326,7 +1325,6 @@ class WhatsAppService {
       content.documentMessage?.caption || media.fallbackText || '';
     if (!text && !media.type) return { type: 'ignored_outgoing_protocol_message' };
 
-    console.log(`[WhatsApp:${account.name}] resposta enviada diretamente pelo WhatsApp para ${phone}.`);
     const result = await ticketService.processExternalWhatsAppMessage({
       from: rawJid,
       rawJid,
@@ -1446,9 +1444,10 @@ class WhatsAppService {
       }
       const buffer = bounded.buffer;
       if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('O WhatsApp retornou um arquivo vazio.');
-      await fs.promises.mkdir(MEDIA_DIR, { recursive: true });
+      const mediaPath = cloudStorage.localMediaPath(fileName);
+      await fs.promises.mkdir(path.dirname(mediaPath), { recursive: true });
       await Promise.all([
-        fs.promises.writeFile(path.join(MEDIA_DIR, fileName), buffer),
+        fs.promises.writeFile(mediaPath, buffer),
         cloudStorage.uploadMedia(fileName, buffer, mediaMessage?.mimetype || 'application/octet-stream')
           .catch(error => console.warn(`[WhatsApp:${account.name}] mídia salva apenas localmente: ${error.message}`))
       ]);
@@ -1490,7 +1489,7 @@ class WhatsAppService {
   async cleanupExpiredMedia() {
     let entries = [];
     try {
-      entries = await fs.promises.readdir(MEDIA_DIR, { withFileTypes: true });
+      entries = await fs.promises.readdir(MEDIA_DIR, { withFileTypes: true, recursive: true });
     } catch (error) {
       if (error.code === 'ENOENT') entries = [];
       else throw error;
@@ -1499,7 +1498,7 @@ class WhatsAppService {
     let removed = 0;
     for (const entry of entries) {
       if (!entry.isFile()) continue;
-      const absolutePath = path.join(MEDIA_DIR, entry.name);
+      const absolutePath = path.join(entry.parentPath, entry.name);
       const stats = await fs.promises.stat(absolutePath);
       if (stats.mtimeMs >= cutoff) continue;
       await fs.promises.unlink(absolutePath);
@@ -1542,7 +1541,6 @@ class WhatsAppService {
       const result = await account.sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined);
       if (result?.key?.id && result?.message) cacheRetryMessage(account, result.key, result.message);
       this.rememberPlatformMessage(account.id, result?.key?.id);
-      console.log(`[WhatsApp:${account.name}] mensagem enviada para ${getPhoneFromJid(jid, account.lidMap)} (${jid}).`);
       return result || true;
     } catch (error) {
       console.error(`[WhatsApp:${account.name}] falha no envio: ${error.message}`);

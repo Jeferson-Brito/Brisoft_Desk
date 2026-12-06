@@ -9,7 +9,7 @@ services:
     startCommand: npm start --prefix server
     envVars:
       - key: NODE_VERSION
-        value: 20.19.0
+        value: 24.19.0
       - key: NODE_ENV
         value: production
       - key: JWT_SECRET
@@ -32,6 +32,8 @@ services:
         value: chat-media
       - key: SUPABASE_SESSION_BUCKET
         value: whatsapp-sessions
+      - key: WHATSAPP_SESSION_ENCRYPTION_KEY
+        generateValue: true
       - key: WHATSAPP_AUTO_RECONNECT
         value: "true"
       - key: WHATSAPP_MESSAGE_CONCURRENCY

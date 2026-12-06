@@ -504,6 +504,25 @@ class InternalChatService {
     return memoryMessages.filter(m => m.conversation_id === conversationId);
   }
 
+  async canAccessAttachment(filename, user) {
+    if (!isSupabaseConfigured()) return false;
+    const { data: message, error } = await supabase.from('internal_messages')
+      .select('conversation_id').eq('media_url', `/api/media/${filename}`).limit(1).maybeSingle();
+    if (error || !message) return false;
+
+    const { data: conversation, error: conversationError } = await supabase.from('internal_conversations')
+      .select('id, type, department_id').eq('id', message.conversation_id).maybeSingle();
+    if (conversationError || !conversation) return false;
+    if (conversation.type === 'general') return true;
+    if (conversation.type === 'department') {
+      return new Set([...(user.department_ids || []), user.department_id]).has(conversation.department_id);
+    }
+
+    const { data: membership, error: membershipError } = await supabase.from('internal_conversation_participants')
+      .select('user_id').eq('conversation_id', conversation.id).eq('user_id', user.id).maybeSingle();
+    return !membershipError && Boolean(membership);
+  }
+
   // Envia mensagem e faz broadcast instantâneo via Socket.io
   async sendMessage(currentUser, conversationId, { text, media_url, media_type, file_name, reply_to_id }) {
     if (!text && !media_url) {

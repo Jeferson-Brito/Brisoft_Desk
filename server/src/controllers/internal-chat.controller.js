@@ -4,8 +4,6 @@ const crypto = require('crypto');
 const internalChatService = require('../services/internal-chat.service');
 const cloudStorage = require('../services/cloud-storage.service');
 
-const MEDIA_DIR = path.join(__dirname, '../../public/media');
-
 class InternalChatController {
   async listConversations(req, res) {
     try {
@@ -74,8 +72,8 @@ class InternalChatController {
       const extension = path.extname(fileName) || ({ audio: '.ogg', image: '.jpg', video: '.mp4', document: '.bin' }[mediaType] || '.bin');
       const storedName = `internal_${Date.now()}_${crypto.randomUUID().replace(/-/g, '')}${extension}`;
 
-      await fs.promises.mkdir(MEDIA_DIR, { recursive: true });
-      const storedPath = path.join(MEDIA_DIR, storedName);
+      const storedPath = cloudStorage.localMediaPath(storedName);
+      await fs.promises.mkdir(path.dirname(storedPath), { recursive: true });
       await fs.promises.writeFile(storedPath, req.body);
 
       cloudStorage.uploadMedia(storedName, req.body, mimeType)

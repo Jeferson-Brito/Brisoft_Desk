@@ -23,6 +23,7 @@ const {
 } = require('./bot-intent.service');
 const { normalizeOutgoingMedia } = require('./media-transcode.service');
 const cloudStorage = require('./cloud-storage.service');
+const { getCompanyId } = require('./tenant-context');
 const { getDepartmentAvailability } = require('./business-hours.service');
 const {
   isGeneratedCustomerName,
@@ -36,9 +37,7 @@ const {
 const RATING_WINDOW_MS = 30 * 60 * 1000;
 
 const TICKETS_FILE = path.join(__dirname, '../../data/tickets.json');
-const MEDIA_DIR = path.join(__dirname, '../../public/media');
-const MEDIA_TICKET_CACHE_MAX = 5000;
-const mediaTicketCache = new Map();
+const MEDIA_SIZE_CACHE_MAX = 5000;
 const mediaSizeCache = new Map();
 let remoteMessageColumnsAvailable = null;
 let conversationTrackingColumnsAvailable = null;
@@ -296,22 +295,13 @@ async function wasRemoteMessageProcessed(whatsappAccountId, messageId) {
   return Boolean(data);
 }
 
-function rememberMediaTicket(mediaUrl, ticketId) {
-  const filename = String(mediaUrl || '').split('/').pop();
-  if (!filename || !ticketId) return;
-  mediaTicketCache.delete(filename);
-  mediaTicketCache.set(filename, ticketId);
-  if (mediaTicketCache.size > MEDIA_TICKET_CACHE_MAX) {
-    mediaTicketCache.delete(mediaTicketCache.keys().next().value);
-  }
-}
-
 function rememberMediaSize(mediaUrl, size) {
   const filename = String(mediaUrl || '').split('/').pop()?.split('?')[0];
   if (!filename || typeof size !== 'number' || size < 0) return;
-  mediaSizeCache.delete(filename);
-  mediaSizeCache.set(filename, size);
-  if (mediaSizeCache.size > MEDIA_TICKET_CACHE_MAX) {
+  const key = cloudStorage.localMediaPath(filename);
+  mediaSizeCache.delete(key);
+  mediaSizeCache.set(key, size);
+  if (mediaSizeCache.size > MEDIA_SIZE_CACHE_MAX) {
     mediaSizeCache.delete(mediaSizeCache.keys().next().value);
   }
 }
@@ -704,9 +694,10 @@ class TicketService {
     const rawUrl = String(mediaUrl || '');
     const filename = rawUrl.split('/').pop()?.split('?')[0] || String(fileName || '');
     if (!filename) return null;
-    if (mediaSizeCache.has(filename)) return mediaSizeCache.get(filename);
+    const key = cloudStorage.localMediaPath(filename);
+    if (mediaSizeCache.has(key)) return mediaSizeCache.get(key);
     try {
-      const localPath = path.join(MEDIA_DIR, path.basename(filename));
+      const localPath = cloudStorage.readableLocalMediaPath(path.basename(filename));
       if (fs.existsSync(localPath)) {
         const stats = fs.statSync(localPath);
         const size = stats.size;
@@ -740,7 +731,6 @@ class TicketService {
     const outboundJid = preferredWhatsAppJid(phone, targetJid);
     const whatsappChannel = whatsappAccountId ? `whatsapp:${whatsappAccountId}` : 'whatsapp';
     let cleanName = senderName || (phone ? `Cliente ${phone.slice(-4)}` : 'Cliente');
-    console.log(`Processando mensagem de ${cleanName} | Tel: ${phone} | JID: ${targetJid}`);
     if (!isSupabaseConfigured()) return null;
     try {
       await ensureConversationTrackingColumns();
@@ -864,7 +854,6 @@ ${rendered}`,
         }
         if (msgData.mediaUrl) {
           payload.media_url = msgData.mediaUrl;
-          rememberMediaTicket(msgData.mediaUrl, ticketId);
         }
         return payload;
       };
@@ -1250,7 +1239,6 @@ ${rendered}`,
 
          // Verifica se o cliente solicitou cancelamento/encerramento do atendimento
          if (botConfig.allow_customer_cancel && matchesCustomerCancellation(cleanText, botConfig.cancel_keywords)) {
-           console.log(`🚫 Atendimento cancelado pelo cliente no bot: Ticket ${ticket.id} (${cleanName})`);
            const encerradoEm = makeTimeStr(now);
            const closePayload = {
              status: 'finalizado',
@@ -1516,7 +1504,6 @@ ${rendered}`,
       // Ticket em andamento (aguardando ou em_atendimento)
        if (ticket.status === 'aguardando') {
          if (botConfig.allow_customer_cancel && matchesCustomerCancellation(text, botConfig.cancel_keywords)) {
-           console.log(`🚫 Atendimento na fila cancelado pelo cliente: Ticket ${ticket.id} (${cleanName})`);
            const encerradoEm = makeTimeStr(now);
            const closePayload = {
              status: 'finalizado',
@@ -1960,7 +1947,6 @@ ${rendered}`,
       }
       const savedMessage = assertSupabase(messageResult, 'Falha ao salvar resposta feita pelo WhatsApp');
       if (mediaUrl) {
-        rememberMediaTicket(mediaUrl, ticket.id);
         const mediaSize = msgData.fileSize || this.getMediaSize(mediaUrl, fileName);
         if (savedMessage) {
           savedMessage.media_size = mediaSize || null;
@@ -2580,7 +2566,6 @@ ${rendered}`,
       if (messageResult.error?.code === '23505') return { type: 'duplicate', messageId: data.messageId };
       const message = assertSupabase(messageResult, 'Falha ao salvar mensagem do grupo');
       if (data.mediaUrl) {
-        rememberMediaTicket(data.mediaUrl, ticket.id);
         const mediaSize = data.fileSize || this.getMediaSize(data.mediaUrl, data.fileName);
         if (message) {
           message.media_size = mediaSize || null;
@@ -3520,8 +3505,8 @@ ${rendered}`,
       const targetJid = preferredWhatsAppJid(ticket.phone, ticket.jid || ticket.raw_jid);
       const accountId = ticket.channel?.startsWith('whatsapp:') ? ticket.channel.slice('whatsapp:'.length) : null;
 
-      await fs.promises.mkdir(MEDIA_DIR, { recursive: true });
-      const storedMediaPath = path.join(MEDIA_DIR, storedName);
+      const storedMediaPath = cloudStorage.localMediaPath(storedName);
+      await fs.promises.mkdir(path.dirname(storedMediaPath), { recursive: true });
       const sendPromise = whatsappService.sendMediaMessage(
         targetJid,
         outgoingBuffer,
@@ -3590,7 +3575,6 @@ ${rendered}`,
         savedMessage.media_size = outgoingBuffer?.length || fileBuffer?.length || null;
         savedMessage.file_size = outgoingBuffer?.length || fileBuffer?.length || null;
       }
-      rememberMediaTicket(mediaUrl, ticket.id);
       if (outgoingBuffer?.length) rememberMediaSize(mediaUrl, outgoingBuffer.length);
       const preview = caption || ({ audio: '🎙️ Áudio', image: '📷 Imagem', video: '🎥 Vídeo', document: `📄 ${displayName}` }[mediaType]);
       const updatePayload = {
@@ -3611,7 +3595,6 @@ ${rendered}`,
         conversationTrackingColumnsAvailable = true;
       }
       assertSupabase(ticketUpdateResult, 'Falha ao atualizar ticket');
-      rememberMediaTicket(mediaUrl, ticket.id);
       Object.assign(ticket, updatePayload);
       if (io) {
         emitTicketEvent(io, 'new_message', { ticketId: ticket.id, message: savedMessage, ticket }, ticket);
@@ -4006,7 +3989,6 @@ ${rendered}`,
         }
       }
       if (!message) return false;
-      rememberMediaTicket(media.mediaUrl, media.ticketId);
       if (media.fileSize) rememberMediaSize(media.mediaUrl, media.fileSize);
       const fullTicket = await this.getFullTicket(media.ticketId);
       if (io && fullTicket) {
@@ -4021,32 +4003,28 @@ ${rendered}`,
 
   async canAccessMedia(filename, user) {
     if (!isSupabaseConfigured()) return false;
-    let ticketId = mediaTicketCache.get(filename) || null;
-    if (!ticketId) {
-      let message = null;
-      for (const mediaPath of [`/api/media/${filename}`, `/media/${filename}`]) {
-        const result = await supabase.from('messages').select('ticket_id').eq('media_url', mediaPath).limit(1).maybeSingle();
-        if (!result.error && result.data) {
-          message = result.data;
-          break;
-        }
+    if (getCompanyId() !== (user.company_id || null) && !user.is_temporary) return false;
+    let message = null;
+    for (const mediaPath of [`/api/media/${filename}`, `/media/${filename}`]) {
+      const result = await supabase.from('messages').select('ticket_id').eq('media_url', mediaPath).limit(1).maybeSingle();
+      if (!result.error && result.data) {
+        message = result.data;
+        break;
       }
-      if (!message) {
-        const absoluteResult = await supabase.from('messages').select('ticket_id, media_url').ilike('media_url', `%/${filename}`).limit(50);
-        message = (absoluteResult.data || []).find(item => {
-          try { return new URL(item.media_url).pathname.split('/').pop() === filename; } catch { return false; }
-        }) || null;
-      }
-      if (!message) {
-        const legacyResult = await supabase.from('messages').select('ticket_id, text').like('text', `%${filename}%`).limit(50);
-        message = (legacyResult.data || []).find(item => String(item.text || '').includes(`||/api/media/${filename}`)
-          || String(item.text || '').includes(`||/media/${filename}`)) || null;
-      }
-      if (!message) return false;
-      ticketId = message.ticket_id;
-      rememberMediaTicket(`/api/media/${filename}`, ticketId);
     }
-    if (isAdmin(user)) return true;
+    if (!message) {
+      const absoluteResult = await supabase.from('messages').select('ticket_id, media_url').ilike('media_url', `%/${filename}`).limit(50);
+      message = (absoluteResult.data || []).find(item => {
+        try { return new URL(item.media_url).pathname.split('/').pop() === filename; } catch { return false; }
+      }) || null;
+    }
+    if (!message) {
+      const legacyResult = await supabase.from('messages').select('ticket_id, text').like('text', `%${filename}%`).limit(50);
+      message = (legacyResult.data || []).find(item => String(item.text || '').includes(`||/api/media/${filename}`)
+        || String(item.text || '').includes(`||/media/${filename}`)) || null;
+    }
+    if (!message) return false;
+    const ticketId = message.ticket_id;
 
     const { data: ticket, error: ticketError } = await supabase
       .from('tickets')
@@ -4054,7 +4032,7 @@ ${rendered}`,
       .eq('id', ticketId)
       .maybeSingle();
     if (ticketError || !ticket) return false;
-    return canUserAccessTicketDetails(user, ticket);
+    return isAdmin(user) || canUserAccessTicketDetails(user, ticket);
   }
 
   async handleAccountDisconnected(accountId, reason = 'manual_disconnect', io = null) {
@@ -4240,9 +4218,10 @@ ${rendered}`,
     if (!raw) return 0;
     const filename = path.basename(raw.split('?')[0]);
     if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) return 0;
-    if (mediaSizeCache.has(filename)) return mediaSizeCache.get(filename);
+    const key = cloudStorage.localMediaPath(filename);
+    if (mediaSizeCache.has(key)) return mediaSizeCache.get(key);
     try {
-      const localPath = path.join(MEDIA_DIR, filename);
+      const localPath = cloudStorage.readableLocalMediaPath(filename);
       if (fs.existsSync(localPath)) {
         const size = fs.statSync(localPath).size;
         rememberMediaSize(filename, size);

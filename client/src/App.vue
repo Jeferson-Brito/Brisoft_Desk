@@ -13,15 +13,16 @@
     <AppToast />
 
     <!-- Alerta Flutuante de Desconexão do WhatsApp -->
-    <FloatingWhatsAppAlert v-if="ready && auth.isAuthenticated" />
+    <FloatingWhatsAppAlert v-if="ready && auth.isAuthenticated && route.name !== 'demo'" />
 
     <!-- Alerta no topo para atendimento iniciado diretamente no WhatsApp sem atendente atribuído -->
-    <UnclaimedWhatsAppBanner v-if="ready && auth.isAuthenticated" />
+    <UnclaimedWhatsAppBanner v-if="ready && auth.isAuthenticated && route.name !== 'demo'" />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useAuthStore }  from '@/stores/auth.store'
 import { useSocket }     from '@/composables/useSocket'
 import { prefetchCoreViews } from '@/router'
@@ -32,15 +33,23 @@ import UnclaimedWhatsAppBanner from '@/components/common/UnclaimedWhatsAppBanner
 const auth   = useAuthStore()
 const socket = useSocket()
 const ready  = ref(false)
+const route = useRoute()
+let authenticatedAppStarted = false
 
-onMounted(async () => {
+watch(() => route.name, async (name) => {
+  if (!name) return
+  if (name === 'demo') {
+    ready.value = true
+    return
+  }
   await auth.initAuth()
-  if (auth.isAuthenticated) {
+  if (auth.isAuthenticated && !authenticatedAppStarted) {
+    authenticatedAppStarted = true
     socket.connect()
     prefetchCoreViews()
   }
   ready.value = true
-})
+}, { immediate: true })
 </script>
 
 <style>

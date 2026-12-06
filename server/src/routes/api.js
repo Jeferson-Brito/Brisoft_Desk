@@ -19,7 +19,10 @@ const quickMessageController = require('../controllers/quick-message.controller'
 const notesController = require('../controllers/notes.controller');
 const wallboardController = require('../controllers/wallboard.controller');
 const internalChatController = require('../controllers/internal-chat.controller');
+const internalChatService = require('../services/internal-chat.service');
 const cloudStorage = require('../services/cloud-storage.service');
+const { getCompanyId } = require('../services/tenant-context');
+const { isSaasTenancyEnabled } = require('../config/supabase');
 const fs = require('fs');
 const { requireAuth, requireAdmin, requireSupervisorOrAdmin, loginRateLimit } = require('../middleware/auth.middleware');
 
@@ -34,20 +37,29 @@ router.post('/auth/logout', (req, res) => authController.logout(req, res));
 // ==========================================================================
 // ROTAS PROTEGIDAS (requerem JWT válido)
 // ==========================================================================
-router.use('/platform', requireAuth, (req, res, next) => {
+function requirePlatformAdmin(req, res, next) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.user.id !== authController.TEMP_ADMIN_ID || req.user.is_temporary !== true || !authController.isTempAdminActive()) {
     return res.status(403).json({ error: 'Área exclusiva do superadministrador.' });
   }
   next();
-}, require('./platform'));
+}
+router.use('/platform', requireAuth, requirePlatformAdmin, require('./platform'));
 
 router.get('/auth/me', requireAuth, (req, res) => authController.me(req, res));
 router.post('/auth/onboarding/complete', requireAuth, (req, res) => authController.completeOnboarding(req, res));
 router.put('/auth/profile', requireAuth, (req, res) => authController.updateProfile(req, res));
+
+function canAccessAttachment(filename, user) {
+  if (isSaasTenancyEnabled() && !getCompanyId()) return false;
+  return filename.startsWith('internal_')
+    ? internalChatService.canAccessAttachment(filename, user)
+    : ticketService.canAccessMedia(filename, user);
+}
+
 router.get('/media/:filename', requireAuth, async (req, res) => {
   const filename = path.basename(req.params.filename || '');
-  if (!filename || filename !== req.params.filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) {
+  if (!filename || filename === '.' || filename === '..' || filename !== req.params.filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) {
     return res.status(400).json({ success: false, error: 'Arquivo inválido.' });
   }
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -55,11 +67,11 @@ router.get('/media/:filename', requireAuth, async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/"/g, '')}"`);
     res.setHeader('Content-Security-Policy', "sandbox");
   }
-  if (!(await ticketService.canAccessMedia(filename, req.user))) {
+  if (!(await canAccessAttachment(filename, req.user))) {
     return res.status(404).json({ success: false, error: 'Mídia não encontrada.' });
   }
-  res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
-  const localPath = path.join(__dirname, '../../public/media', filename);
+  res.setHeader('Cache-Control', 'private, no-store');
+  const localPath = cloudStorage.readableLocalMediaPath(filename);
   if (fs.existsSync(localPath)) return res.sendFile(localPath);
   const stored = await cloudStorage.downloadMedia(filename);
   if (!stored) return res.status(404).json({ success: false, error: 'Mídia não encontrada.' });
@@ -70,10 +82,10 @@ router.get('/media/:filename', requireAuth, async (req, res) => {
 
 router.get('/media/:filename/info', requireAuth, async (req, res) => {
   const filename = path.basename(req.params.filename || '');
-  if (!filename || filename !== req.params.filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) {
+  if (!filename || filename === '.' || filename === '..' || filename !== req.params.filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) {
     return res.status(400).json({ success: false, error: 'Arquivo inválido.' });
   }
-  if (!(await ticketService.canAccessMedia(filename, req.user))) {
+  if (!(await canAccessAttachment(filename, req.user))) {
     return res.status(404).json({ success: false, error: 'Mídia não encontrada.' });
   }
   const size = ticketService.getMediaSize(filename);
@@ -138,8 +150,8 @@ router.post('/settings', requireAuth, requireSupervisorOrAdmin, (req, res) => se
 
 // Diagnóstico do servidor (apenas administradores)
 router.get('/system/status', requireAuth, requireAdmin, (req, res) => systemController.getStatus(req, res));
-router.get('/system/logs', requireAuth, requireAdmin, (req, res) => systemController.getLogs(req, res));
-router.delete('/system/logs', requireAuth, requireAdmin, (req, res) => systemController.clearLogs(req, res));
+router.get('/system/logs', requireAuth, requirePlatformAdmin, (req, res) => systemController.getLogs(req, res));
+router.delete('/system/logs', requireAuth, requirePlatformAdmin, (req, res) => systemController.clearLogs(req, res));
 
 // Rotas de Contatos (Clientes)
 router.get('/contacts', requireAuth, (req, res) => contactsController.listContacts(req, res));

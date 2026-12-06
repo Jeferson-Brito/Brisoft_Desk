@@ -10,4 +10,8 @@ O cadastro e o login Google ficam desativados por padrão. Para preparar o Supab
 4. Configure `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` no servidor. Mantenha a chave `service_role` somente no servidor.
 5. Depois de validar a implantação, defina `SAAS_TENANCY_ENABLED=true` e reinicie.
 
+Para backups das sessões do WhatsApp, configure `WHATSAPP_SESSION_ENCRYPTION_KEY` com 32 bytes aleatórios codificados em base64. O Blueprint do Render gera esse valor para serviços gerenciados por ele. Em um serviço configurado manualmente, cadastre o valor como segredo antes do deploy e guarde uma cópia segura da chave para restaurações.
+
+O servidor restaura snapshots legados e grava os novos backups de produção criptografados. Depois de confirmar a restauração com o novo formato, revise a retenção dos arquivos legados no bucket. A chave precisa ser preservada enquanto houver backups criptografados com ela.
+
 Não habilite o modo SaaS antes da migração: o cadastro permanece bloqueado enquanto essa chave estiver desligada. Antes de vender acesso a várias empresas, ainda é necessário concluir e validar o isolamento de sessões/conexões do WhatsApp, arquivos de mídia e tarefas em segundo plano, que atualmente partem de serviços compartilhados.
