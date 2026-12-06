@@ -69,7 +69,13 @@ onUnmounted(() => {
 
 <style scoped>
 .privacy-page {
-  min-height: 100vh;
+  flex: 1 1 100%;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
   padding: clamp(20px, 5vw, 64px) 16px;
   background: #f8faf9;
   color: #273832;

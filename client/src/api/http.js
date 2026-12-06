@@ -10,7 +10,7 @@ const http = axios.create({
 // Interceptor de request: injeta JWT em toda chamada à API e registra atividade
 http.interceptors.request.use((config) => {
   const auth = useAuthStore()
-  if (auth.token) {
+  if (auth.token && config.url !== '/auth/sso') {
     config.headers.Authorization = `Bearer ${auth.token}`
     auth.recordActivity?.()
   }
@@ -22,7 +22,7 @@ http.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      if (error.config?.url?.includes('/auth/login') || shouldIgnoreUnauthorized()) {
+      if (error.config?.url?.includes('/auth/login') || error.config?.url === '/auth/sso' || shouldIgnoreUnauthorized()) {
         return Promise.reject(error)
       }
       const auth = useAuthStore()

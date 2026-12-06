@@ -36,17 +36,15 @@ export async function getSaasAuthStatus() {
   }
 }
 
-export function savePendingCompanyName(name) {
-  try {
-    const value = String(name || '').trim()
-    if (value) localStorage.setItem('brisoft_pending_company_name', value)
-  } catch {}
+const googleIntentKey = 'brisoft_google_auth_intent'
+
+export function setGoogleAuthIntent(intent) {
+  if (intent) sessionStorage.setItem(googleIntentKey, intent)
+  else sessionStorage.removeItem(googleIntentKey)
 }
 
-export function getPendingCompanyName() {
-  try { return localStorage.getItem('brisoft_pending_company_name') || '' } catch { return '' }
-}
-
-export function clearPendingCompanyName() {
-  try { localStorage.removeItem('brisoft_pending_company_name') } catch {}
+export function takeGoogleAuthIntent() {
+  const intent = sessionStorage.getItem(googleIntentKey)
+  setGoogleAuthIntent(null)
+  return intent === 'google_register' || intent === 'google_login' ? intent : null
 }

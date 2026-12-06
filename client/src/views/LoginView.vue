@@ -234,7 +234,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.store'
 import { useSocket }    from '@/composables/useSocket'
 import { authApi } from '@/api/auth.api'
-import { clearPendingCompanyName, getSaasAuthStatus, getSupabaseAuthClient, savePendingCompanyName } from '@/api/supabase-auth'
+import { getSaasAuthStatus, getSupabaseAuthClient, setGoogleAuthIntent } from '@/api/supabase-auth'
 import logoDarkUrl from '@/assets/img/logo_tema_escuro.png'
 import logoLightUrl from '@/assets/img/logo_tema_claro.png'
 
@@ -251,7 +251,7 @@ const loading      = ref(false)
 const errorMsg     = ref('')
 const successMsg   = ref('')
 const infoMsg      = ref('')
-const authMode     = ref('login')
+const authMode     = computed(() => route.name === 'register' ? 'register' : 'login')
 const saasAuthEnabled = ref(false)
 const companyName  = ref('')
 const fullName     = ref('')
@@ -313,7 +313,7 @@ async function handleSubmit() {
 }
 
 function toggleAuthMode() {
-  authMode.value = authMode.value === 'login' ? 'register' : 'login'
+  router.push({ name: authMode.value === 'login' ? 'register' : 'login' })
   errorMsg.value = ''
   successMsg.value = ''
   infoMsg.value = ''
@@ -333,8 +333,8 @@ async function handleEmailRegistration() {
   loading.value = true
   errorMsg.value = ''
   successMsg.value = ''
-  savePendingCompanyName(companyName.value)
   try {
+    setGoogleAuthIntent(null)
     const supabaseAuth = await getSupabaseAuthClient()
     const { data, error } = await supabaseAuth.auth.signUp({
       email: cleanEmail,
@@ -364,14 +364,10 @@ async function handleGoogleAuth() {
     errorMsg.value = ''
     return
   }
-  if (authMode.value === 'register' && (companyName.value.trim().length < 2 || fullName.value.trim().length < 2)) {
-    errorMsg.value = 'Informe o nome da empresa e o seu nome antes de continuar com Google.'
-    return
-  }
   loading.value = true
   errorMsg.value = ''
   try {
-    if (authMode.value === 'register') savePendingCompanyName(companyName.value)
+    setGoogleAuthIntent(authMode.value === 'register' ? 'google_register' : 'google_login')
     const supabaseAuth = await getSupabaseAuthClient()
     const { error } = await supabaseAuth.auth.signInWithOAuth({
       provider: 'google',
@@ -385,7 +381,7 @@ async function handleGoogleAuth() {
 }
 
 async function finishSupabaseSignIn(supabaseAuth, accessToken) {
-  const { data } = await authApi.exchangeSupabaseSession(accessToken, companyName.value, fullName.value)
+  const { data } = await authApi.exchangeSupabaseSession(accessToken, { intent: 'email_signup' })
   if (!data.success || !data.token || !data.user) {
     if (data.needs_company) {
       errorMsg.value = 'Informe o nome da empresa para concluir o cadastro.'
@@ -394,7 +390,6 @@ async function finishSupabaseSignIn(supabaseAuth, accessToken) {
     throw new Error(data.error || 'Não foi possível preparar sua conta.')
   }
   auth.setSession(data.token, data.user)
-  clearPendingCompanyName()
   await supabaseAuth.auth.signOut()
   socket.connect()
   await router.replace(data.user.role === 'Administrador' ? { name: 'dashboard' } : { name: 'atendimentos' })

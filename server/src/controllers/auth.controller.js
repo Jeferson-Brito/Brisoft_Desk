@@ -128,6 +128,11 @@ class AuthController {
     if (!isSupabaseConfigured() || !rawSupabase) {
       return res.status(503).json({ success: false, error: 'Cadastro indisponível: Supabase não configurado.' });
     }
+    const intent = req.body?.intent ?? 'google_login';
+    if (!['google_login', 'google_register', 'email_signup'].includes(intent)) {
+      return res.status(400).json({ success: false, error: 'Fluxo de autenticação inválido.' });
+    }
+
     const accessToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     if (!accessToken) return res.status(401).json({ success: false, error: 'Sessão do provedor ausente.' });
 
@@ -144,7 +149,14 @@ class AuthController {
         .eq('email', email).maybeSingle();
       if (error) throw error;
 
+      if (intent === 'email_signup' && !identity.identities?.some(item => item.provider === 'email')) {
+        return res.status(400).json({ success: false, error: 'Use o fluxo de cadastro correspondente à sua conta.' });
+      }
+
       if (user) {
+        if (intent === 'google_register') {
+          return res.status(409).json({ code: 'ACCOUNT_EXISTS', error: 'Esta conta já está cadastrada. Entre pela tela de login.' });
+        }
         if (user.is_active === false || (user.auth_user_id && user.auth_user_id !== identity.id)) {
           return res.status(401).json({ success: false, error: 'Não foi possível vincular esta conta.' });
         }
@@ -154,13 +166,27 @@ class AuthController {
           user.auth_user_id = identity.id;
         }
       } else {
-        const companyName = normalizeCompanyName(req.body?.company_name || identity.user_metadata?.company_name);
-        if (companyName.length < 2) {
-          return res.json({ success: true, needs_company: true, suggested_name: identity.user_metadata?.full_name || identity.user_metadata?.name || '' });
+        if (intent === 'google_login') {
+          return res.status(404).json({
+            code: 'ACCOUNT_NOT_REGISTERED',
+            error: 'Esta conta Google ainda não está cadastrada no Brisoft Desk. Clique em Criar conta para começar.'
+          });
         }
+
         const metadataName = identity.user_metadata?.full_name || identity.user_metadata?.name || '';
-        const name = String(req.body?.name || metadataName || email.split('@')[0]).trim().replace(/\s+/g, ' ').slice(0, 100);
-        if (name.length < 2) return res.status(400).json({ success: false, error: 'Informe seu nome.' });
+        const googleRegistration = intent === 'google_register';
+        if (googleRegistration && req.body?.complete_registration !== true) {
+          return res.json({ success: true, needs_company: true, suggested_name: metadataName });
+        }
+
+        const companyName = normalizeCompanyName(googleRegistration
+          ? req.body?.company_name
+          : identity.user_metadata?.company_name);
+        const name = String(googleRegistration ? req.body?.name || '' : metadataName || email.split('@')[0])
+          .trim().replace(/\s+/g, ' ').slice(0, 100);
+        if (companyName.length < 2 || name.length < 2) {
+          return res.status(400).json({ success: false, error: 'Informe seu nome e o nome da empresa.' });
+        }
 
         const { data: company, error: companyError } = await rawSupabase.from('companies')
           .insert({ name: companyName, slug: companySlug(companyName) }).select('id, name').single();
@@ -247,7 +273,7 @@ class AuthController {
         if (isSaasTenancyEnabled() && publicAuthClient) {
           const { data, error: providerError } = await publicAuthClient.auth.signInWithPassword({ email, password });
           if (!providerError && data?.session?.access_token) {
-            return this.sso({ headers: { authorization: 'Bearer ' + data.session.access_token }, body: {}, ip: req.ip }, res);
+            return this.sso({ headers: { authorization: 'Bearer ' + data.session.access_token }, body: { intent: 'email_signup' }, ip: req.ip }, res);
           }
         }
         return res.status(401).json({ success: false, error: 'Credenciais inválidas.' });

@@ -100,6 +100,7 @@ export function prefetchCoreViews() {
 const routes = [
   // Rota pública
   { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+  { path: '/cadastro', name: 'register', component: LoginView, meta: { public: true } },
   { path: '/politica-de-privacidade', name: 'privacy_policy', component: PrivacyPolicyView, meta: { public: true } },
   { path: '/auth/callback', name: 'auth_callback', component: AuthCallbackView, meta: { public: true } },
   { path: '/painel-tv', name: 'painel_tv', component: PainelTvView, meta: { requiresAuth: true } },
@@ -201,7 +202,7 @@ router.beforeEach(async (to, from) => {
     return { name: 'atendimentos' }
   }
 
-  if (to.name === 'login' && auth.isAuthenticated) {
+  if ((to.name === 'login' || to.name === 'register') && auth.isAuthenticated) {
     const redirect = String(to.query.redirect || '')
     const defaultRoute = auth.isAdmin ? { name: 'dashboard' } : { name: 'atendimentos' }
     return redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : defaultRoute
