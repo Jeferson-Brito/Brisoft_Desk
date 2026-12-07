@@ -1,239 +1,163 @@
 <template>
   <div class="login-split-page" :class="{ 'is-registering': authMode === 'register' }">
-    <!-- ─── 1. Coluna da Esquerda: Painel de Branding & Marketing ─────────── -->
-    <div class="login-brand-panel">
-      <!-- Camadas de fundo com malha e ondas 3D sutis (FIXAS) -->
-      <div class="brand-fixed-bg">
-        <div class="brand-mesh-bg"></div>
-        <div class="brand-curves-bg"></div>
-        <div class="brand-particles-overlay"></div>
-      </div>
+    <aside class="login-brand-panel" aria-label="Sobre o Brisoft Desk">
+      <div class="brand-atmosphere" aria-hidden="true"></div>
+      <img :src="logoDarkUrl" alt="Brisoft Desk" class="brand-logo-img" />
 
-      <div class="brand-panel-content">
-        <!-- Logo Oficial Brisoft -->
-        <div class="brand-header-box">
-          <img :src="logoDarkUrl" alt="Brisoft Desk" class="brand-logo-img" />
-        </div>
+      <div class="brand-hero">
+        <p class="brand-category"><i class="ri-whatsapp-line" aria-hidden="true"></i> Atendimento via WhatsApp</p>
+        <h2>Um WhatsApp.<br /> <span>Toda a sua equipe.</span></h2>
+        <p class="brand-description">
+          Organize as conversas, agilize as respostas e acompanhe seu atendimento em um só lugar.
+        </p>
 
-        <!-- Área Central de Conteúdo e Valor Comercial -->
-        <div class="brand-hero-section">
-          <!-- Título Principal de Alto Impacto -->
-          <h1 class="brand-headline">
-            O WhatsApp da sua empresa.<br />
-            <span class="headline-emerald">Em escala de alta performance.</span>
-          </h1>
+        <ul class="brand-benefits">
+          <li><i class="ri-team-line" aria-hidden="true"></i> Fila compartilhada</li>
+          <li><i class="ri-flashlight-line" aria-hidden="true"></i> Respostas rápidas</li>
+          <li><i class="ri-bar-chart-2-line" aria-hidden="true"></i> Indicadores</li>
+        </ul>
 
-          <!-- Subtítulo Persuasivo -->
-          <p class="brand-description">
-            Elimine o caos das conversas, atenda múltiplos clientes no mesmo número e transforme seu WhatsApp em uma máquina de produtividade e vendas.
-          </p>
-
-          <!-- 3 Destaques Comerciais de Alto Impacto -->
-          <div class="brand-features-list">
-            <div class="feature-item">
-              <div class="feature-icon-box">
-                <i class="ri-whatsapp-line"></i>
-              </div>
-              <div class="feature-copy">
-                <strong class="feature-title">Múltiplos atendentes em 1 WhatsApp</strong>
-                <span class="feature-subtitle">Toda a sua equipe atendendo no mesmo número oficial com distribuição automática.</span>
-              </div>
-            </div>
-
-            <div class="feature-item">
-              <div class="feature-icon-box">
-                <i class="ri-tv-2-line"></i>
-              </div>
-              <div class="feature-copy">
-                <strong class="feature-title">Gestão à vista com Painel TV ao vivo</strong>
-                <span class="feature-subtitle">Supervisão total da operação em telão: fila de espera, indicadores de atendimento e alertas sonoros instantâneos.</span>
-              </div>
-            </div>
-
-            <div class="feature-item">
-              <div class="feature-icon-box">
-                <i class="ri-flashlight-line"></i>
-              </div>
-              <div class="feature-copy">
-                <strong class="feature-title">Triagem inteligente & Zero espera (24/7)</strong>
-                <span class="feature-subtitle">Chatbot que qualifica o cliente na hora e mensagens rápidas em 1 clique para fechar negócios com agilidade máxima.</span>
-              </div>
-            </div>
+        <div class="brand-preview" aria-hidden="true">
+          <div class="brand-preview-header">
+            <span class="brand-preview-icon"><i class="ri-whatsapp-line"></i></span>
+            <strong>Conversas da equipe</strong>
+            <span class="brand-preview-status"><span></span> Em atendimento</span>
           </div>
-        </div>
-
-        <!-- Rodapé do Painel Esquerdo -->
-        <div class="brand-panel-footer">
-          <span>© {{ currentYear }} Brisoft · Todos os direitos reservados</span>
+          <div class="brand-bubble brand-bubble-in">Olá! Vocês podem me ajudar com meu pedido?</div>
+          <div class="brand-bubble brand-bubble-out">Claro! Vou verificar para você. <i class="ri-check-double-line"></i></div>
         </div>
       </div>
-    </div>
 
-    <!-- ─── 2. Coluna da Direita: Formulário de Autenticação ────────────────── -->
-    <div ref="authPanel" class="login-auth-panel">
-      <Transition name="auth-mode" mode="out-in" @after-enter="focusAuthHeading">
-      <div :key="authMode" class="auth-form-card">
-        <!-- Logo visível apenas no Mobile -->
-        <div class="mobile-brand-header">
-          <img :src="logoLightUrl" alt="Brisoft Desk" class="mobile-logo-img" />
-        </div>
+      <p class="brand-copyright">© {{ currentYear }} Brisoft</p>
+    </aside>
 
-        <h2 class="auth-card-title" tabindex="-1">{{ authMode === 'login' ? 'Bem-vindo de volta' : 'Crie o espaço da sua empresa' }}</h2>
-        <p class="auth-card-subtitle">{{ authMode === 'login' ? 'Acesse sua conta para continuar no painel de atendimento.' : 'Comece a organizar os atendimentos e convide sua equipe depois.' }}</p>
+    <main ref="authPanel" class="login-auth-panel">
+      <div class="auth-shell">
+        <img :src="logoLightUrl" alt="Brisoft Desk" class="mobile-logo-img" />
 
-        <div class="auth-provider-area">
-          <button type="button" class="google-auth-button" :disabled="loading" @click="handleGoogleAuth">
-            <i class="ri-google-fill" aria-hidden="true"></i>
-            <span>{{ authMode === 'login' ? 'Continuar com Google' : 'Criar conta com Google' }}</span>
+        <nav class="auth-mode-nav" aria-label="Acesso à plataforma">
+          <button type="button" :aria-pressed="authMode === 'login'" :disabled="loading" @click="switchAuthMode('login')">
+            Entrar
           </button>
-          <div class="auth-or-divider"><span>ou use seu e-mail</span></div>
-        </div>
+          <button type="button" :aria-pressed="authMode === 'register'" :disabled="loading" @click="switchAuthMode('register')">
+            Criar conta
+          </button>
+        </nav>
 
-        <!-- Alerta de Sessão Encerrada por Inatividade -->
-        <div v-if="isInactivityLogout" class="auth-inactivity-banner" role="status">
-          <i class="ri-shield-user-line"></i>
-          <span>Sua sessão foi encerrada após 12h de inatividade por segurança. Faça login novamente para continuar.</span>
-        </div>
+        <Transition name="auth-mode" mode="out-in" @enter="focusAuthHeading">
+          <section :key="authMode" class="auth-form-card">
+            <header class="auth-card-header">
+              <h1 class="auth-card-title" tabindex="-1">{{ authMode === 'login' ? 'Bem-vindo de volta' : 'Crie sua conta' }}</h1>
+              <p class="auth-card-subtitle">
+                {{ authMode === 'login'
+                  ? 'Entre para acessar o espaço de atendimento da sua equipe.'
+                  : 'Crie o espaço da sua empresa e convide sua equipe quando estiver tudo pronto.' }}
+              </p>
+            </header>
 
-        <!-- Formulário de Login -->
-        <form class="auth-form" id="loginForm" @submit.prevent="handleSubmit">
-          <div v-if="authMode === 'register'" class="form-field-group">
-            <label class="form-field-label" for="registerCompany">Nome da empresa</label>
-            <div class="form-input-wrap">
-              <span class="input-icon-box"><i class="ri-building-4-line"></i></span>
-              <input v-model="companyName" type="text" id="registerCompany" class="form-input" placeholder="Sua empresa" autocomplete="organization" maxlength="160" required />
+            <div v-if="isInactivityLogout && authMode === 'login'" class="auth-notice auth-notice-info" role="status">
+              <i class="ri-shield-user-line" aria-hidden="true"></i>
+              <span>Sua sessão foi encerrada após 12 horas de inatividade. Entre novamente para continuar.</span>
             </div>
-          </div>
 
-          <div v-if="authMode === 'register'" class="form-field-group">
-            <label class="form-field-label" for="registerName">Seu nome</label>
-            <div class="form-input-wrap">
-              <span class="input-icon-box"><i class="ri-user-line"></i></span>
-              <input v-model="fullName" type="text" id="registerName" class="form-input" placeholder="Nome e sobrenome" autocomplete="name" maxlength="100" required />
-            </div>
-          </div>
-
-          <!-- Campo E-mail -->
-          <div class="form-field-group">
-            <label class="form-field-label" for="loginEmail">E-mail</label>
-            <div class="form-input-wrap">
-              <span class="input-icon-box"><i class="ri-mail-line"></i></span>
-              <input
-                v-model="email"
-                type="email"
-                id="loginEmail"
-                class="form-input"
-                placeholder="seu@email.com.br"
-                autocomplete="email"
-                required
-              />
-            </div>
-          </div>
-
-          <!-- Campo Senha -->
-          <div class="form-field-group">
-            <label class="form-field-label" for="loginPassword">Senha</label>
-            <div class="form-input-wrap">
-              <span class="input-icon-box"><i class="ri-lock-2-line"></i></span>
-              <input
-                v-model="password"
-                :type="showPassword ? 'text' : 'password'"
-                id="loginPassword"
-                class="form-input"
-                placeholder="••••••••••••"
-                :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'"
-                required
-              />
-              <button
-                type="button"
-                class="pwd-toggle-btn"
-                :title="showPassword ? 'Ocultar senha' : 'Exibir senha'"
-                @click="showPassword = !showPassword"
-                tabindex="-1"
-              >
-                <i :class="showPassword ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
+            <div class="auth-provider-area">
+              <button type="button" class="google-auth-button" :disabled="loading" @click="handleGoogleAuth">
+                <span v-if="googlePending" class="login-spinner" aria-hidden="true"></span>
+                <i v-else class="ri-google-fill" aria-hidden="true"></i>
+                {{ googlePending ? 'Abrindo o Google…' : authMode === 'login' ? 'Continuar com Google' : 'Criar conta com Google' }}
               </button>
+              <div class="auth-or-divider"><span>ou use seu e-mail</span></div>
             </div>
-          </div>
 
-          <!-- Opções: Lembrar de mim e Esqueci minha senha -->
-          <div v-if="authMode === 'login'" class="form-options-row">
-            <label class="remember-checkbox-label">
-              <input
-                v-model="rememberMe"
-                type="checkbox"
-                class="remember-checkbox"
+            <form class="auth-form" id="loginForm" @submit.prevent="handleSubmit">
+              <div v-if="authMode === 'register'" class="form-field-group">
+                <label for="registerCompany">Nome da empresa</label>
+                <input id="registerCompany" v-model="companyName" class="form-input" type="text" autocomplete="organization" minlength="2" maxlength="160" required />
+              </div>
+
+              <div v-if="authMode === 'register'" class="form-field-group">
+                <label for="registerName">Seu nome</label>
+                <input id="registerName" v-model="fullName" class="form-input" type="text" autocomplete="name" minlength="2" maxlength="100" required />
+              </div>
+
+              <div class="form-field-group">
+                <label for="loginEmail">E-mail</label>
+                <input id="loginEmail" v-model="email" class="form-input" type="email" placeholder="voce@empresa.com.br" autocomplete="email" required />
+              </div>
+
+              <div class="form-field-group">
+                <label for="loginPassword">Senha</label>
+                <div class="form-password-wrap">
+                  <input
+                    id="loginPassword"
+                    v-model="password"
+                    class="form-input"
+                    :type="showPassword ? 'text' : 'password'"
+                    :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'"
+                    :minlength="authMode === 'register' ? 8 : undefined"
+                    :aria-describedby="authMode === 'register' ? 'register-password-hint' : undefined"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="pwd-toggle-btn"
+                    :aria-label="showPassword ? 'Ocultar senha' : 'Mostrar senha'"
+                    @click="showPassword = !showPassword"
+                  >
+                    <i :class="showPassword ? 'ri-eye-off-line' : 'ri-eye-line'" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <p v-if="authMode === 'register'" id="register-password-hint" class="auth-field-hint">Use pelo menos 8 caracteres.</p>
+              </div>
+
+              <div v-if="authMode === 'login'" class="form-options-row">
+                <label class="remember-checkbox-label">
+                  <input v-model="rememberMe" type="checkbox" />
+                  Lembrar meu e-mail
+                </label>
+                <button type="button" class="auth-text-button" @click="handleForgotPassword">Esqueci minha senha</button>
+              </div>
+
+              <TermsAcceptance
+                v-if="authMode === 'register' || loginNeedsTerms"
+                v-model="acceptedTerms"
+                :disabled="loading"
               />
-              <span class="custom-checkbox-box">
-                <i class="ri-check-line"></i>
-              </span>
-              <span class="remember-text">Lembrar de mim</span>
-            </label>
 
-            <button
-              type="button"
-              class="forgot-pwd-link"
-              @click="handleForgotPassword"
-            >
-              Esqueci minha senha
-            </button>
-          </div>
+              <Transition name="auth-feedback">
+                <div v-if="errorMsg" class="auth-notice auth-notice-error" role="alert">
+                  <i class="ri-error-warning-line" aria-hidden="true"></i> <span>{{ errorMsg }}</span>
+                </div>
+                <div v-else-if="successMsg" class="auth-notice auth-notice-success" role="status">
+                  <i class="ri-mail-check-line" aria-hidden="true"></i> <span>{{ successMsg }}</span>
+                </div>
+                <div v-else-if="infoMsg" class="auth-notice auth-notice-info" role="status">
+                  <i class="ri-information-line" aria-hidden="true"></i> <span>{{ infoMsg }}</span>
+                </div>
+              </Transition>
 
-          <TermsAcceptance
-            v-if="authMode === 'register' || loginNeedsTerms"
-            v-model="acceptedTerms"
-            :disabled="loading"
-          />
+              <button type="submit" class="btn-login-submit" id="loginSubmitBtn" :disabled="loading">
+                <span v-if="loading && !googlePending" class="login-spinner" aria-hidden="true"></span>
+                {{ loading && !googlePending
+                  ? (authMode === 'login' ? 'Entrando…' : 'Criando conta…')
+                  : (authMode === 'login' ? 'Entrar' : 'Criar minha conta') }}
+                <i v-if="!loading" class="ri-arrow-right-line" aria-hidden="true"></i>
+              </button>
+            </form>
+          </section>
+        </Transition>
 
-          <!-- Mensagem de erro / feedback -->
-          <div v-if="successMsg" class="auth-success-banner" role="status">
-            <i class="ri-mail-check-line"></i><span>{{ successMsg }}</span>
-          </div>
-
-          <div v-if="infoMsg" class="auth-info-banner" role="status">
-            <i class="ri-information-line"></i><span>{{ infoMsg }}</span>
-          </div>
-
-          <Transition name="auth-error-slide">
-            <div v-if="errorMsg" class="auth-error-banner" role="alert">
-              <i class="ri-error-warning-line"></i>
-              <span>{{ errorMsg }}</span>
-            </div>
-          </Transition>
-
-          <!-- Botão Entrar -->
-          <button
-            type="submit"
-            class="btn-login-submit"
-            id="loginSubmitBtn"
-            :disabled="loading"
-            :class="{ loading }"
-          >
-            <span v-if="loading" class="login-spinner"></span>
-            <span v-else class="login-btn-inner">
-              <i class="ri-login-box-line"></i>
-              <span>{{ authMode === 'login' ? 'Entrar' : 'Criar minha conta' }}</span>
-            </span>
+        <footer class="auth-card-footer">
+          <button type="button" class="auth-text-button auth-support" @click="handleSupport">
+            <i class="ri-customer-service-2-line" aria-hidden="true"></i> Fale com o suporte
           </button>
-        </form>
-
-        <!-- Rodapé do Card -->
-        <div class="auth-card-footer">
-          <div class="auth-mode-switch">
-            <span>{{ authMode === 'login' ? 'Ainda não tem conta?' : 'Já tem uma conta?' }} </span>
-            <button type="button" class="support-link" :disabled="loading" @click="toggleAuthMode">{{ authMode === 'login' ? 'Criar conta' : 'Entrar' }}</button>
-          </div>
-          <p v-if="!saasAuthEnabled" class="auth-signup-locked">Cadastro e acesso com Google em preparação.</p>
-          <div class="auth-support-row">
-            <span>Precisa de ajuda? </span>
-            <button type="button" class="support-link" @click="handleSupport">Fale com o suporte</button>
-          </div>
-          <RouterLink class="support-link" :to="{ name: 'privacy_policy' }">Política de Privacidade</RouterLink>
-          <RouterLink class="support-link auth-terms-link" :to="{ name: 'terms_of_use' }">Termos de Uso</RouterLink>
-        </div>
+          <nav aria-label="Informações da plataforma">
+            <RouterLink :to="{ name: 'privacy_policy' }">Privacidade</RouterLink>
+            <RouterLink :to="{ name: 'terms_of_use' }">Termos de Uso</RouterLink>
+          </nav>
+        </footer>
       </div>
-      </Transition>
-    </div>
+    </main>
   </div>
 </template>
 
@@ -260,6 +184,7 @@ const password     = ref('')
 const rememberMe   = ref(true)
 const showPassword = ref(false)
 const loading      = ref(false)
+const googlePending = ref(false)
 const errorMsg     = ref('')
 const successMsg   = ref('')
 const infoMsg      = ref('')
@@ -276,6 +201,11 @@ const isInactivityLogout = computed(() => route.query.reason === 'inactivity')
 watch(authMode, () => {
   acceptedTerms.value = false
   loginNeedsTerms.value = false
+  showPassword.value = false
+  password.value = ''
+  errorMsg.value = ''
+  successMsg.value = ''
+  infoMsg.value = ''
 })
 
 onMounted(async () => {
@@ -290,6 +220,8 @@ onMounted(async () => {
 })
 
 async function handleSubmit() {
+  if (loading.value) return
+  infoMsg.value = ''
   if (authMode.value === 'register') {
     await handleEmailRegistration()
     return
@@ -341,11 +273,9 @@ function focusAuthHeading(card) {
   card.querySelector('.auth-card-title')?.focus({ preventScroll: true })
 }
 
-function toggleAuthMode() {
-  router.push({ name: authMode.value === 'login' ? 'register' : 'login' })
-  errorMsg.value = ''
-  successMsg.value = ''
-  infoMsg.value = ''
+function switchAuthMode(mode) {
+  if (mode === authMode.value || loading.value) return
+  router.push({ name: mode, query: route.query.redirect ? { redirect: route.query.redirect } : {} })
 }
 
 async function handleEmailRegistration() {
@@ -396,12 +326,16 @@ async function handleEmailRegistration() {
 }
 
 async function handleGoogleAuth() {
+  if (loading.value) return
+  infoMsg.value = ''
+  successMsg.value = ''
   if (!saasAuthEnabled.value) {
     infoMsg.value = 'O acesso com Google ainda está em preparação e será ativado após a configuração do Supabase.'
     errorMsg.value = ''
     return
   }
   loading.value = true
+  googlePending.value = true
   errorMsg.value = ''
   try {
     setGoogleAuthIntent(authMode.value === 'register' ? 'google_register' : 'google_login')
@@ -413,6 +347,7 @@ async function handleGoogleAuth() {
     if (error) throw error
   } catch (err) {
     loading.value = false
+    googlePending.value = false
     errorMsg.value = err.response?.data?.error || err.message || 'O login com Google está indisponível.'
   }
 }
@@ -433,12 +368,13 @@ async function finishSupabaseSignIn(supabaseAuth, accessToken) {
 }
 
 function handleForgotPassword() {
-  alert('Para redefinir sua senha, solicite ao administrador do sistema ou entre em contato com o suporte da Brisoft.')
+  errorMsg.value = ''
+  infoMsg.value = 'Para redefinir sua senha, solicite ajuda ao administrador da sua empresa ou fale com o suporte da Brisoft.'
 }
 
 function handleSupport() {
   const supportText = encodeURIComponent('Olá, preciso de suporte para acessar minha conta no Brisoft Desk.')
-  window.open(`https://wa.me/5583981131352?text=${supportText}`, '_blank')
+  window.open(`https://wa.me/5583981131352?text=${supportText}`, '_blank', 'noopener,noreferrer')
 }
 </script>
 
