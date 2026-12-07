@@ -414,14 +414,14 @@ async function handleGoogleAuth() {
 
 async function finishSupabaseSignIn(supabaseAuth, accessToken) {
   const { data } = await authApi.exchangeSupabaseSession(accessToken, { intent: 'email_signup' })
-  if (!data.success || !data.token || !data.user) {
+  if (!data.success || !data.user) {
     if (data.needs_company) {
       errorMsg.value = 'Informe o nome da empresa para concluir o cadastro.'
       return
     }
     throw new Error(data.error || 'Não foi possível preparar sua conta.')
   }
-  auth.setSession(data.token, data.user)
+  auth.setSession(data.user)
   await supabaseAuth.auth.signOut()
   socket.connect()
   await router.replace(data.user.role === 'Administrador' ? { name: 'dashboard' } : { name: 'atendimentos' })

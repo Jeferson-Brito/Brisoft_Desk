@@ -7,13 +7,10 @@ const http = axios.create({
   headers: { 'Content-Type': 'application/json' }
 })
 
-// Interceptor de request: injeta JWT em toda chamada à API e registra atividade
 http.interceptors.request.use((config) => {
   const auth = useAuthStore()
-  if (auth.token && config.url !== '/auth/sso') {
-    config.headers.Authorization = `Bearer ${auth.token}`
-    auth.recordActivity?.()
-  }
+  config.sessionVersion = auth.sessionVersion
+  if (auth.isAuthenticated) auth.recordActivity()
   return config
 })
 
@@ -22,14 +19,11 @@ http.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      if (error.config?.url?.includes('/auth/login') || error.config?.url === '/auth/sso' || shouldIgnoreUnauthorized()) {
+      if (['/auth/login', '/auth/sso', '/auth/logout'].includes(error.config?.url) || shouldIgnoreUnauthorized()) {
         return Promise.reject(error)
       }
       const auth = useAuthStore()
-      const failedToken = String(error.config?.headers?.Authorization || error.config?.headers?.authorization || '').replace(/^Bearer\s+/i, '')
-      if (auth.token && failedToken && failedToken !== auth.token) {
-        return Promise.reject(error)
-      }
+      if (!auth.isAuthenticated || error.config?.sessionVersion !== auth.sessionVersion) return Promise.reject(error)
       auth.clearSession()
       import('@/composables/useSocket').then(({ useSocket }) => useSocket().disconnect())
       if (window.location.pathname !== '/login') {

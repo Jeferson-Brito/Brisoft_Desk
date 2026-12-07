@@ -1,7 +1,7 @@
 const { getCompanyId } = require('./tenant-context');
 const { isSaasTenancyEnabled } = require('../config/supabase');
 
-function companyRoom(companyId, room = 'general') {
+function companyRoom(companyId, room = 'company:general') {
   return `tenant:${companyId}:${room}`;
 }
 
@@ -19,7 +19,7 @@ function createTenantSocketIO(io) {
         if (!isSaasTenancyEnabled()) return target[property](room);
         const companyId = getCompanyId();
         if (!companyId) return blockedOperator;
-        return target[property](companyRoom(companyId, room));
+        return target[property](Array.isArray(room) ? room.map(name => companyRoom(companyId, name)) : companyRoom(companyId, room));
       };
       const value = Reflect.get(target, property, target);
       return typeof value === 'function' ? value.bind(target) : value;

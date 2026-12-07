@@ -1,5 +1,7 @@
 const crypto = require('crypto');
 const { supabase, isSupabaseConfigured } = require('../config/supabase');
+const { getCompanyId } = require('./tenant-context');
+const { canAccessDepartment } = require('./access-control.service');
 const userCargoService = require('./user-cargo.service');
 
 // Fallback em memória para desenvolvimento ou caso a migração do banco ainda não tenha rodado
@@ -32,46 +34,6 @@ class InternalChatService {
 
   setLastSeenMap(map) {
     this.lastSeenMap = map || {};
-  }
-
-  async getUserById(userId) {
-    if (!userId) return null;
-    if (this.userCache.has(userId)) {
-      const cached = this.userCache.get(userId);
-      if (cached && cached.expiresAt > Date.now()) {
-        return {
-          ...cached.user,
-          last_seen_at: this.lastSeenMap?.[userId] || null
-        };
-      }
-    }
-
-    if (isSupabaseConfigured()) {
-      try {
-        const { data } = await supabase
-          .from('users')
-          .select('id, name, email, role, department_id, avatar_url, status, is_active')
-          .eq('id', userId)
-          .maybeSingle();
-        if (data) {
-          await userCargoService.enrichUserWithCargo(data);
-          this.userCache.set(userId, { user: data, expiresAt: Date.now() + 120000 });
-          return {
-            ...data,
-            last_seen_at: this.lastSeenMap?.[userId] || null
-          };
-        }
-      } catch (_) {}
-    }
-
-    const fallbackUser = {
-      id: userId,
-      name: 'Colaborador',
-      role: 'Analista',
-      cargo: await userCargoService.getUserCargo(userId),
-      last_seen_at: this.lastSeenMap?.[userId] || null
-    };
-    return fallbackUser;
   }
 
   async getUserName(userId) {
@@ -109,13 +71,14 @@ class InternalChatService {
 
     if (isSupabaseConfigured()) {
       try {
-        await supabase.from('internal_messages').insert({
+        const { error } = await supabase.from('internal_messages').insert({
           id: messageData.id,
           conversation_id: conversationId,
           sender_id: actorUser ? actorUser.id : null,
           text: messageData.text,
           created_at: messageData.created_at
         });
+        if (error) throw error;
 
         await supabase
           .from('internal_conversations')
@@ -137,7 +100,7 @@ class InternalChatService {
       convMem.updated_at = messageData.created_at;
     }
 
-    memoryMessages.push(messageData);
+    if (!isSupabaseConfigured()) memoryMessages.push(messageData);
 
     if (this.io) {
       this.broadcastMessage(conversationId, messageData, actorUser);
@@ -166,6 +129,9 @@ class InternalChatService {
           supabase.from('internal_conversation_participants').select('conversation_id, last_read_at').eq('user_id', user.id)
         ]);
 
+        for (const result of [generalRes, deptRes, partsRes]) {
+          if (result.error) throw result.error;
+        }
         const generalConvs = generalRes.data || [];
         const deptConvs = deptRes.data || [];
         const userParts = partsRes.data || [];
@@ -298,15 +264,11 @@ class InternalChatService {
           };
         });
 
-        if (!enriched.some(c => c.type === 'general')) {
-          enriched.unshift(memoryConversations[0]);
-        }
-
         enriched.sort((a, b) => new Date(b.last_message_at || 0) - new Date(a.last_message_at || 0));
         return enriched;
       } catch (err) {
         console.warn('⚠️ Falha ao consultar conversas no Supabase (usando fallback):', err.message);
-        conversations = [...memoryConversations];
+        throw err;
       }
     } else {
       conversations = [...memoryConversations];
@@ -392,6 +354,7 @@ class InternalChatService {
 
         // Não existe: cria nova conversa direta
         const targetUser = await this.getUserById(targetUserId);
+        if (!targetUser) throw new Error('Usuário alvo inválido');
         const { data: newConv, error: createError } = await supabase
           .from('internal_conversations')
           .insert({
@@ -405,10 +368,14 @@ class InternalChatService {
         if (createError) throw createError;
 
         // Associa os dois participantes
-        await supabase.from('internal_conversation_participants').insert([
+        const { error: participantsError } = await supabase.from('internal_conversation_participants').insert([
           { conversation_id: newConv.id, user_id: currentUser.id, last_read_at: new Date().toISOString() },
           { conversation_id: newConv.id, user_id: targetUserId }
         ]);
+        if (participantsError) {
+          await supabase.from('internal_conversations').delete().eq('id', newConv.id);
+          throw participantsError;
+        }
 
         if (this.io) {
           this.io.to(`user:${targetUserId}`).emit('internal_conversation_created', {
@@ -431,7 +398,7 @@ class InternalChatService {
           unread_count: 0
         };
       } catch (err) {
-        console.warn('Erro ao criar conversa no Supabase, usando memória:', err.message);
+        throw err;
       }
     }
 
@@ -481,7 +448,7 @@ class InternalChatService {
             is_edited,
             is_deleted,
             created_at,
-            sender:users!sender_id (id, name, avatar_url, role)
+            sender:users!internal_messages_sender_id_fkey (id, name, avatar_url, role)
           `)
           .eq('conversation_id', conversationId)
           .order('created_at', { ascending: true })
@@ -497,36 +464,66 @@ class InternalChatService {
           }));
         }
       } catch (err) {
-        console.warn('Erro ao carregar mensagens no Supabase:', err.message);
+        throw err;
       }
     }
 
-    return memoryMessages.filter(m => m.conversation_id === conversationId);
+    return isSupabaseConfigured() ? [] : memoryMessages.filter(m => m.conversation_id === conversationId);
   }
 
-  async canAccessAttachment(filename, user) {
-    if (!isSupabaseConfigured()) return false;
-    const { data: message, error } = await supabase.from('internal_messages')
-      .select('conversation_id').eq('media_url', `/api/media/${filename}`).limit(1).maybeSingle();
-    if (error || !message) return false;
-
-    const { data: conversation, error: conversationError } = await supabase.from('internal_conversations')
-      .select('id, type, department_id').eq('id', message.conversation_id).maybeSingle();
-    if (conversationError || !conversation) return false;
-    if (conversation.type === 'general') return true;
-    if (conversation.type === 'department') {
-      return new Set([...(user.department_ids || []), user.department_id]).has(conversation.department_id);
+  async canAccessConversation(conversationId, user) {
+    if (!user?.id || !conversationId) return false;
+    if (!isSupabaseConfigured()) {
+      const conversation = memoryConversations.find(item => item.id === conversationId);
+      if (!conversation) return false;
+      if (conversation.type === 'general') return true;
+      if (conversation.type === 'department') return canAccessDepartment(user, conversation.department_id);
+      return memoryParticipants.some(item => item.conversation_id === conversationId && item.user_id === user.id);
     }
+
+    const { data: conversation, error } = await supabase.from('internal_conversations')
+      .select('id, type, department_id').eq('id', conversationId).maybeSingle();
+    if (error || !conversation) return false;
+    if (conversation.type === 'general') return true;
+    if (conversation.type === 'department') return canAccessDepartment(user, conversation.department_id);
+    if (conversation.type !== 'direct' && conversation.type !== 'group') return false;
 
     const { data: membership, error: membershipError } = await supabase.from('internal_conversation_participants')
       .select('user_id').eq('conversation_id', conversation.id).eq('user_id', user.id).maybeSingle();
     return !membershipError && Boolean(membership);
   }
 
+  async canAccessMessage(messageId, user) {
+    if (!isSupabaseConfigured()) {
+      const message = memoryMessages.find(item => item.id === messageId);
+      return this.canAccessConversation(message?.conversation_id, user);
+    }
+    const { data: message, error } = await supabase.from('internal_messages')
+      .select('conversation_id').eq('id', messageId).maybeSingle();
+    return !error && Boolean(message) && this.canAccessConversation(message.conversation_id, user);
+  }
+
+  async canAccessAttachment(filename, user) {
+    if (!isSupabaseConfigured()) return false;
+    const { data: messages, error } = await supabase.from('internal_messages')
+      .select('conversation_id').eq('media_url', `/api/media/${filename}`).eq('is_deleted', false).limit(20);
+    if (error) return false;
+    for (const message of messages || []) {
+      if (await this.canAccessConversation(message.conversation_id, user)) return true;
+    }
+    return false;
+  }
+
   // Envia mensagem e faz broadcast instantâneo via Socket.io
   async sendMessage(currentUser, conversationId, { text, media_url, media_type, file_name, reply_to_id }) {
     if (!text && !media_url) {
       throw new Error('Mensagem vazia');
+    }
+
+    if (reply_to_id && isSupabaseConfigured()) {
+      const { data: reply, error } = await supabase.from('internal_messages').select('id')
+        .eq('id', reply_to_id).eq('conversation_id', conversationId).maybeSingle();
+      if (error || !reply) throw new Error('A mensagem respondida não pertence a esta conversa.');
     }
 
     const messageData = {
@@ -553,7 +550,7 @@ class InternalChatService {
 
     if (isSupabaseConfigured()) {
       try {
-        await supabase.from('internal_messages').insert({
+        const { error } = await supabase.from('internal_messages').insert({
           id: messageData.id,
           conversation_id: conversationId,
           sender_id: currentUser.id,
@@ -564,6 +561,7 @@ class InternalChatService {
           reply_to_id: messageData.reply_to_id,
           created_at: messageData.created_at
         });
+        if (error) throw error;
 
         // Atualiza last_message na conversa
         await supabase
@@ -575,11 +573,11 @@ class InternalChatService {
           })
           .eq('id', conversationId);
       } catch (err) {
-        console.warn('Erro ao salvar mensagem no Supabase:', err.message);
+        throw err;
       }
     }
 
-    memoryMessages.push(messageData);
+    if (!isSupabaseConfigured()) memoryMessages.push(messageData);
 
     // Broadcast em tempo real via Socket.io
     if (this.io) {
@@ -600,14 +598,14 @@ class InternalChatService {
     // 2. Persiste no Supabase com upsert (garante criação caso não exista linha de participante para canais gerais ou de setor)
     if (isSupabaseConfigured()) {
       try {
-        await supabase
-          .from('internal_conversation_participants')
-          .upsert({
-            conversation_id: conversationId,
-            user_id: currentUser.id,
-            last_read_at: now,
-            joined_at: now
-          }, { onConflict: 'conversation_id,user_id' });
+        const { data: conversation, error: readError } = await supabase.from('internal_conversations')
+          .select('type').eq('id', conversationId).maybeSingle();
+        if (readError || !conversation) throw readError || new Error('Conversa não encontrada');
+        const members = supabase.from('internal_conversation_participants');
+        const { error } = conversation.type === 'general' || conversation.type === 'department'
+          ? await members.upsert({ conversation_id: conversationId, user_id: currentUser.id, last_read_at: now }, { onConflict: 'conversation_id,user_id' })
+          : await members.update({ last_read_at: now }).eq('conversation_id', conversationId).eq('user_id', currentUser.id);
+        if (error) throw error;
       } catch (err) {
         console.warn('Erro ao marcar conversa interna como lida no Supabase:', err.message);
       }
@@ -615,9 +613,9 @@ class InternalChatService {
 
     // 3. Fallback para estrutura em memória
     const memPart = memoryParticipants.find(p => p.conversation_id === conversationId && p.user_id === currentUser.id);
-    if (memPart) {
+    if (!isSupabaseConfigured() && memPart) {
       memPart.last_read_at = now;
-    } else {
+    } else if (!isSupabaseConfigured()) {
       memoryParticipants.push({ conversation_id: conversationId, user_id: currentUser.id, last_read_at: now, joined_at: now });
     }
 
@@ -671,7 +669,7 @@ class InternalChatService {
           if (data && Array.isArray(data)) participantIds = data.map(p => p.user_id);
         } catch (_) {}
       }
-      if (participantIds.length === 0) {
+      if (participantIds.length === 0 && !isSupabaseConfigured()) {
         participantIds = memoryParticipants.filter(p => p.conversation_id === conversationId).map(p => p.user_id);
       }
       if (!participantIds.includes(senderUser.id)) {
@@ -706,7 +704,8 @@ class InternalChatService {
   async getUserById(userId) {
     if (!userId) return null;
     const now = Date.now();
-    const cached = this.userCache.get(userId);
+    const cacheKey = JSON.stringify([getCompanyId(), userId]);
+    const cached = this.userCache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
       return cached.user;
     }
@@ -726,11 +725,12 @@ class InternalChatService {
       } catch (_) {}
     }
 
+    if (!user && isSupabaseConfigured()) return null;
     if (!user) {
       user = { id: userId, name: 'Colaborador', role: 'Analista', cargo: await userCargoService.getUserCargo(userId) };
     }
 
-    this.userCache.set(userId, { user, expiresAt: now + 120000 });
+    this.userCache.set(cacheKey, { user, expiresAt: now + 120000 });
     return user;
   }
 
@@ -761,7 +761,21 @@ class InternalChatService {
   }
 
   // Cria um novo canal ou grupo interno
+  async validateParticipants(ids) {
+    const uniqueIds = [...new Set(ids)];
+    if (!uniqueIds.length || !isSupabaseConfigured()) return;
+    if (uniqueIds.length > 100) throw new Error('Limite de participantes atingido.');
+    const { data, error } = await supabase.from('users').select('id').in('id', uniqueIds).eq('is_active', true);
+    if (error || data?.length !== uniqueIds.length) throw new Error('Participante inválido ou fora da empresa.');
+  }
+
   async createChannel(currentUser, { name, type = 'group', department_id = null, avatar_url = null, participant_ids = [] }) {
+    if (!['group', 'department'].includes(type)) throw new Error('Tipo de canal inválido.');
+    if (type === 'department' && (!department_id || currentUser.role !== 'Administrador')) {
+      throw new Error('Apenas administradores podem criar canais de departamento.');
+    }
+    if (!Array.isArray(participant_ids)) throw new Error('Participantes inválidos.');
+    await this.validateParticipants(participant_ids);
     if (!name || !name.trim()) throw new Error('Nome do canal é obrigatório');
 
     const cleanName = name.trim();
@@ -784,7 +798,8 @@ class InternalChatService {
 
     if (isSupabaseConfigured()) {
       try {
-        await supabase.from('internal_conversations').insert(convData);
+        const { error } = await supabase.from('internal_conversations').insert(convData);
+        if (error) throw error;
 
         if (allParticipantIds.length > 0) {
           const participantRows = allParticipantIds.map(uid => ({
@@ -792,18 +807,21 @@ class InternalChatService {
             user_id: uid,
             joined_at: now
           }));
-          await supabase.from('internal_conversation_participants').insert(participantRows);
+          const { error: memberError } = await supabase.from('internal_conversation_participants').insert(participantRows);
+          if (memberError) {
+            await supabase.from('internal_conversations').delete().eq('id', newId);
+            throw memberError;
+          }
         }
       } catch (err) {
-        console.warn('Erro ao criar canal no Supabase, usando memória:', err.message);
+        throw err;
       }
     }
 
-    // Salva em memória para redundância
-    memoryConversations.unshift(convData);
-    allParticipantIds.forEach(uid => {
-      memoryParticipants.push({ conversation_id: newId, user_id: uid });
-    });
+    if (!isSupabaseConfigured()) {
+      memoryConversations.unshift(convData);
+      allParticipantIds.forEach(uid => memoryParticipants.push({ conversation_id: newId, user_id: uid }));
+    }
 
     // Notifica via Socket.io
     if (this.io) {
@@ -883,6 +901,7 @@ class InternalChatService {
     // Gerenciar participantes se fornecido
     if (Array.isArray(participant_ids)) {
       const targetIds = [...new Set([conv.created_by || currentUser.id, ...participant_ids].filter(Boolean))];
+      await this.validateParticipants(targetIds);
       const toAdd = targetIds.filter(id => !currentParticipantIds.includes(id));
       const toRemove = currentParticipantIds.filter(id => !targetIds.includes(id) && id !== conv.created_by);
 
@@ -966,7 +985,7 @@ class InternalChatService {
     if (conv.type === 'general') throw new Error('O canal geral da empresa não pode ser excluído');
 
     const isAdminUser = currentUser?.role === 'Administrador';
-    if (!isAdminUser && conv.created_by && conv.created_by !== currentUser.id) {
+    if (!isAdminUser && conv.created_by !== currentUser.id) {
       throw new Error('Apenas o responsável pelo canal ou administradores podem excluí-lo');
     }
 
@@ -1064,6 +1083,11 @@ class InternalChatService {
       throw new Error('O criador do canal já é o responsável principal');
     }
 
+    if (isSupabaseConfigured()) {
+      const { data: member, error } = await supabase.from('internal_conversation_participants')
+        .select('user_id').eq('conversation_id', conversationId).eq('user_id', targetUserId).maybeSingle();
+      if (error || !member) throw new Error('O usuário não participa deste canal.');
+    }
     if (!memorySubOwners.has(conversationId)) {
       memorySubOwners.set(conversationId, new Set());
     }
@@ -1112,7 +1136,7 @@ class InternalChatService {
         // Participantes
         const { data: partData } = await supabase
           .from('internal_conversation_participants')
-          .select('user_id, joined_at, user:users(id, name, avatar_url, role, email)')
+          .select('user_id, joined_at, user:users!internal_conversation_participants_user_id_fkey(id, name, avatar_url, role, email)')
           .eq('conversation_id', conversationId);
 
         if (partData && Array.isArray(partData)) {
@@ -1215,7 +1239,7 @@ class InternalChatService {
           if (data) participantIds = data.map(p => p.user_id);
         } catch (_) {}
       }
-      if (participantIds.length === 0) {
+      if (participantIds.length === 0 && !isSupabaseConfigured()) {
         participantIds = memoryParticipants.filter(p => p.conversation_id === conversationId).map(p => p.user_id);
       }
 
@@ -1231,7 +1255,7 @@ class InternalChatService {
       throw new Error('Parâmetros inválidos');
     }
 
-    let msg = memoryMessages.find(m => m.id === messageId);
+    let msg = isSupabaseConfigured() ? null : memoryMessages.find(m => m.id === messageId);
     if (!msg && isSupabaseConfigured()) {
       try {
         const { data } = await supabase
@@ -1289,7 +1313,7 @@ class InternalChatService {
       throw new Error('Parâmetros inválidos');
     }
 
-    let msg = memoryMessages.find(m => m.id === messageId);
+    let msg = isSupabaseConfigured() ? null : memoryMessages.find(m => m.id === messageId);
     if (!msg && isSupabaseConfigured()) {
       try {
         const { data } = await supabase
@@ -1345,7 +1369,7 @@ class InternalChatService {
       throw new Error('Texto da mensagem não pode ser vazio');
     }
 
-    let msg = memoryMessages.find(m => m.id === messageId);
+    let msg = isSupabaseConfigured() ? null : memoryMessages.find(m => m.id === messageId);
     if (!msg && isSupabaseConfigured()) {
       try {
         const { data } = await supabase
@@ -1398,7 +1422,7 @@ class InternalChatService {
 
   // Exclui mensagem (autor ou admin)
   async deleteMessage(currentUser, messageId) {
-    let msg = memoryMessages.find(m => m.id === messageId);
+    let msg = isSupabaseConfigured() ? null : memoryMessages.find(m => m.id === messageId);
     if (!msg && isSupabaseConfigured()) {
       try {
         const { data } = await supabase
@@ -1415,7 +1439,7 @@ class InternalChatService {
     }
 
     const isAuthor = msg.sender_id === currentUser.id;
-    const isAdmin = currentUser.role === 'admin';
+    const isAdmin = currentUser.role === 'Administrador';
     if (!isAuthor && !isAdmin) {
       throw new Error('Você não tem permissão para excluir esta mensagem');
     }

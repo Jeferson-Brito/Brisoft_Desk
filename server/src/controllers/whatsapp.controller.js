@@ -40,14 +40,9 @@ class WhatsAppController {
     try {
       if (!isAdmin(req.user)) {
         const userDepts = this.getUserDepartmentIds(req.user);
-        const targetDept = String(
-          req.body?.fallbackDepartmentId ||
-          req.body?.fallback_department_id ||
-          req.body?.departmentId ||
-          req.body?.department_id ||
-          ''
-        );
-        if (!targetDept || !userDepts.includes(targetDept)) {
+        const targetDepts = [req.body?.fallbackDepartmentId, req.body?.fallback_department_id,
+          req.body?.departmentId, req.body?.department_id].filter(Boolean).map(String);
+        if (!targetDepts.length || targetDepts.some(id => !userDepts.includes(id))) {
           return res.status(403).json({ success: false, error: 'Você só pode criar conexões de WhatsApp para os seus departamentos.' });
         }
       }
@@ -87,8 +82,9 @@ class WhatsAppController {
       }
       if (!isAdmin(req.user)) {
         const userDepts = this.getUserDepartmentIds(req.user);
-        const newDept = req.body?.department_id || req.body?.fallback_department_id || req.body?.departmentId || req.body?.fallbackDepartmentId;
-        if (newDept && !userDepts.includes(String(newDept))) {
+        const newDepts = [req.body?.department_id, req.body?.fallback_department_id,
+          req.body?.departmentId, req.body?.fallbackDepartmentId].filter(Boolean).map(String);
+        if (!newDepts.length || newDepts.some(id => !userDepts.includes(id))) {
           return res.status(403).json({ success: false, error: 'Você só pode vincular o WhatsApp aos departamentos sob sua supervisão.' });
         }
       }

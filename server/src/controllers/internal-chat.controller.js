@@ -39,12 +39,9 @@ class InternalChatController {
   async sendMessage(req, res) {
     try {
       const { id } = req.params;
-      const { text, media_url, media_type, file_name, reply_to_id } = req.body;
+      const { text, reply_to_id } = req.body;
       const message = await internalChatService.sendMessage(req.user, id, {
         text,
-        media_url,
-        media_type,
-        file_name,
         reply_to_id
       });
       return res.json({ success: true, message });

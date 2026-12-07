@@ -7,8 +7,6 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
-const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
 require('dotenv').config();
 const { installConsoleCapture } = require('./services/log.service');
 installConsoleCapture();
@@ -22,6 +20,7 @@ const { resolveAuthenticatedUser } = require('./middleware/auth.middleware');
 const { supabase, rawSupabase, isSupabaseConfigured, isSaasTenancyEnabled } = require('./config/supabase');
 const { runWithTenant } = require('./services/tenant-context');
 const { companyRoom, createTenantSocketIO } = require('./services/tenant-socket');
+const { isSameOrigin, readSessionCookie, verifySession, purgeExpiredRevocations } = require('./services/session.service');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -31,6 +30,7 @@ if (process.env.NODE_ENV === 'production') {
   for (const key of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']) {
     if (!process.env[key]) throw new Error(`${key} é obrigatório em produção.`);
   }
+  if (!isSaasTenancyEnabled()) throw new Error('O isolamento por empresa é obrigatório em produção.');
 }
 
 process.on('uncaughtException', (err) => {
@@ -64,12 +64,16 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.RENDER_EXTERN
 const corsOptions = { origin: allowedOrigins, methods: ['GET', 'POST', 'PUT', 'DELETE'] };
 
 const io = new Server(server, {
+  allowRequest: (req, callback) => callback(null, !req.headers.origin || isSameOrigin(req)),
   cors: {
     origin: allowedOrigins,
     methods: ['GET', 'POST']
   }
 });
 const tenantIO = createTenantSocketIO(io);
+setInterval(() => purgeExpiredRevocations().catch(error => {
+  console.warn('Falha ao limpar sessões expiradas:', error.message);
+}), 60 * 60 * 1000).unref();
 
 app.use(cors(corsOptions));
 app.use((req, res, next) => {
@@ -100,9 +104,7 @@ app.use('/api', (req, res, next) => {
   if (req.path === '/health') return next();
   const now = Date.now();
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-  const bearer = String(req.get('authorization') || '').match(/^Bearer\s+(.+)$/i)?.[1];
-  const identity = bearer ? crypto.createHash('sha256').update(bearer).digest('hex').slice(0, 16) : 'anonymous';
-  const key = `${ip}:${identity}`;
+  const key = ip;
   const current = apiRateLimits.get(key);
   const entry = !current || now - current.startedAt >= RATE_WINDOW_MS ? { startedAt: now, count: 0 } : current;
   entry.count += 1;
@@ -110,6 +112,13 @@ app.use('/api', (req, res, next) => {
   res.setHeader('RateLimit-Limit', String(RATE_LIMIT));
   res.setHeader('RateLimit-Remaining', String(Math.max(0, RATE_LIMIT - entry.count)));
   if (entry.count > RATE_LIMIT) return res.status(429).json({ success: false, error: 'Muitas requisições. Aguarde alguns minutos.' });
+  return next();
+});
+app.use('/api', (req, res, next) => {
+  const safeMethod = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+  if (!safeMethod && (req.headers.origin || req.headers['sec-fetch-site'] === 'cross-site' || readSessionCookie(req)) && !isSameOrigin(req)) {
+    return res.status(403).json({ success: false, error: 'Origem da solicitação inválida.' });
+  }
   return next();
 });
 app.use(express.json({ limit: '1mb' }));
@@ -135,8 +144,11 @@ app.use('/api', apiRoutes);
 app.get('/api/health', async (req, res) => {
   let database = 'not_configured';
   if (isSupabaseConfigured()) {
-    const { error } = await rawSupabase.from('system_settings').select('key', { head: true, count: 'exact' }).limit(1);
-    database = error ? 'degraded' : 'online';
+    const checks = await Promise.all([
+      rawSupabase.from('system_settings').select('key', { head: true }).limit(1),
+      rawSupabase.from('revoked_sessions').select('id', { head: true }).limit(1)
+    ]);
+    database = checks.some(result => result.error) ? 'degraded' : 'online';
   }
   return res.status(database === 'degraded' ? 503 : 200).json({ app: 'Brisoft Desk', status: database === 'degraded' ? 'degraded' : 'online', database });
 });
@@ -150,12 +162,13 @@ app.get('*', (req, res, next) => {
 });
 
 io.use((socket, next) => {
-  const token = socket.handshake.auth?.token;
+  const token = readSessionCookie(socket.request);
   if (!token) return next(new Error('Não autenticado'));
   resolveAuthenticatedUser(token)
     .then((user) => {
       socket.user = user;
-      const decoded = jwt.decode(token);
+      const decoded = verifySession(token);
+      socket.sessionId = decoded.jti;
       if (decoded?.exp) {
         const remainingMs = Math.max(0, decoded.exp * 1000 - Date.now());
         socket.authExpiryTimer = setTimeout(() => {
@@ -265,18 +278,33 @@ io.on('connection', (socket) => {
   const companyId = socket.user.company_id || 'legacy';
   const scopedRoom = (name) => isSaasTenancyEnabled() ? companyRoom(companyId, name) : name;
   socket.join(scopedRoom(`user:${socket.user.id}`));
+  if (socket.sessionId) socket.join(scopedRoom(`session:${socket.sessionId}`));
   socket.join(scopedRoom('company:general'));
   const socketDepartments = [...new Set([...(socket.user.department_ids || []), socket.user.department_id].filter(Boolean))];
   socketDepartments.forEach(departmentId => socket.join(scopedRoom(`department:${departmentId}`)));
+  if (socket.user.role === 'Supervisor') {
+    socketDepartments.forEach(departmentId => socket.join(scopedRoom(`supervisor-department:${departmentId}`)));
+  }
   if (socket.user.role === 'Administrador') socket.join(scopedRoom('admins'));
 
   // Indicador de digitação no chat interno
-  socket.on('internal_typing', (data) => {
-    if (!data?.conversationId) return;
-    socket.to(scopedRoom('company:general')).emit('internal_user_typing', {
-      conversationId: data.conversationId, userId: socket.user.id,
-      userName: socket.user.name, isTyping: Boolean(data.isTyping)
-    });
+  let lastTypingAt = 0;
+  socket.on('internal_typing', async (data) => {
+    if (typeof data?.conversationId !== 'string' || data.conversationId.length > 36 || Date.now() - lastTypingAt < 500) return;
+    lastTypingAt = Date.now();
+    const notify = async () => {
+      if (!await internalChatService.canAccessConversation(data.conversationId, socket.user)) return;
+      await internalChatService.broadcastEvent(data.conversationId, 'internal_user_typing', {
+        conversationId: data.conversationId, userId: socket.user.id,
+        userName: socket.user.name, isTyping: data.isTyping === true
+      });
+    };
+    try {
+      if (socket.user.company_id) await runWithTenant(socket.user, notify);
+      else if (!isSaasTenancyEnabled()) await notify();
+    } catch (error) {
+      console.warn('Falha ao validar o indicador de digitação:', error.message);
+    }
   });
 
   // Envia status atual do WhatsApp assim que o cliente conecta

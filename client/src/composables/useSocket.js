@@ -7,6 +7,7 @@ import { sendNativeNotification, requestNotificationPermission } from '@/utils/n
 import { closeSharedAudioContext, sharedAudioContext } from '@/utils/notification-sound'
 
 let socket = null
+let socketSessionVersion = null
 const incomingCallTimers = new Map()
 const incomingCallRingtoneTimers = new Map()
 const incomingCallAudioContexts = new Map()
@@ -19,9 +20,9 @@ const incomingCallAudioContexts = new Map()
 export function useSocket() {
   function connect() {
     const auth = useAuthStore()
-    if (!auth.token) return
+    if (!auth.isAuthenticated) return
     requestNotificationPermission()
-    if (socket?.connected && socket.auth?.token === auth.token) return
+    if (socket?.connected && socketSessionVersion === auth.sessionVersion) return
 
     if (socket) {
       const stale = socket
@@ -31,8 +32,8 @@ export function useSocket() {
       stale.disconnect()
     }
 
+    socketSessionVersion = auth.sessionVersion
     socket = io('/', {
-      auth:               { token: auth.token },
       reconnectionAttempts: Infinity,
       reconnectionDelay:  2000,
       timeout:            15000,

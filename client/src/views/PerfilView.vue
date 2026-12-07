@@ -228,7 +228,7 @@ async function save() {
     }
     const { data } = await authApi.updateProfile(payload)
     if (!data.success) throw new Error(data.error)
-    auth.setSession(data.token, data.user)
+    auth.setSession(data.user)
     form.cargo = data.user?.cargo || ''
     form.phone = sanitizeInitialPhone(data.user?.phone)
     form.current_password = ''

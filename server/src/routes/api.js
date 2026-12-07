@@ -75,7 +75,9 @@ router.get('/media/:filename', requireAuth, async (req, res) => {
   if (fs.existsSync(localPath)) return res.sendFile(localPath);
   const stored = await cloudStorage.downloadMedia(filename);
   if (!stored) return res.status(404).json({ success: false, error: 'Mídia não encontrada.' });
-  res.type(stored.contentType);
+  res.type(/\.(?:jpe?g|png|webp|gif|ogg|mp3|m4a|wav|webm|mp4|mov)$/i.test(filename)
+    ? path.extname(filename)
+    : 'application/octet-stream');
   if (stored.buffer?.length) res.setHeader('Content-Length', stored.buffer.length);
   return res.send(stored.buffer);
 });
@@ -173,27 +175,45 @@ router.delete('/whatsapp/accounts/:id', requireAuth, requireSupervisorOrAdmin, (
 // ==========================================================================
 // CHAT INTERNO DA EMPRESA (100% independente do WhatsApp)
 // ==========================================================================
+function requireChatResource(param, isMessage = false) {
+  return async (req, res, next) => {
+    try {
+      const id = req.params[param];
+      const allowed = isMessage
+        ? await internalChatService.canAccessMessage(id, req.user)
+        : await internalChatService.canAccessConversation(id, req.user);
+      if (allowed) return next();
+      return res.status(404).json({ success: false, error: 'Recurso não encontrado.' });
+    } catch (error) {
+      return next(error);
+    }
+  };
+}
+
+const requireChatConversation = requireChatResource('id');
+const requireChatMessage = requireChatResource('id', true);
 router.get('/internal-chat/conversations', requireAuth, (req, res) => internalChatController.listConversations(req, res));
 router.get('/internal-chat/members', requireAuth, (req, res) => internalChatController.listTeamMembers(req, res));
-router.get('/internal-chat/conversations/:id/messages', requireAuth, (req, res) => internalChatController.getMessages(req, res));
-router.post('/internal-chat/conversations/:id/messages', requireAuth, (req, res) => internalChatController.sendMessage(req, res));
+router.get('/internal-chat/conversations/:id/messages', requireAuth, requireChatConversation, (req, res) => internalChatController.getMessages(req, res));
+router.post('/internal-chat/conversations/:id/messages', requireAuth, requireChatConversation, (req, res) => internalChatController.sendMessage(req, res));
 router.post(
   '/internal-chat/conversations/:id/media',
   requireAuth,
+  requireChatConversation,
   express.raw({ type: 'application/octet-stream', limit: '25mb' }),
   (req, res) => internalChatController.sendMedia(req, res)
 );
 router.post('/internal-chat/direct/:targetUserId', requireAuth, (req, res) => internalChatController.startDirectChat(req, res));
 router.post('/internal-chat/channels', requireAuth, (req, res) => internalChatController.createChannel(req, res));
-router.put('/internal-chat/channels/:id', requireAuth, (req, res) => internalChatController.updateChannel(req, res));
-router.delete('/internal-chat/channels/:id', requireAuth, (req, res) => internalChatController.deleteChannel(req, res));
-router.post('/internal-chat/channels/:id/leave', requireAuth, (req, res) => internalChatController.leaveChannel(req, res));
-router.post('/internal-chat/channels/:id/sub-owner/:targetUserId', requireAuth, (req, res) => internalChatController.toggleSubOwner(req, res));
-router.get('/internal-chat/conversations/:id/details', requireAuth, (req, res) => internalChatController.getConversationDetails(req, res));
-router.post('/internal-chat/conversations/:id/read', requireAuth, (req, res) => internalChatController.markAsRead(req, res));
-router.post('/internal-chat/messages/:id/reactions', requireAuth, (req, res) => internalChatController.toggleReaction(req, res));
-router.post('/internal-chat/messages/:id/pin', requireAuth, (req, res) => internalChatController.togglePinMessage(req, res));
-router.put('/internal-chat/messages/:id', requireAuth, (req, res) => internalChatController.editMessage(req, res));
-router.delete('/internal-chat/messages/:id', requireAuth, (req, res) => internalChatController.deleteMessage(req, res));
+router.put('/internal-chat/channels/:id', requireAuth, requireChatConversation, (req, res) => internalChatController.updateChannel(req, res));
+router.delete('/internal-chat/channels/:id', requireAuth, requireChatConversation, (req, res) => internalChatController.deleteChannel(req, res));
+router.post('/internal-chat/channels/:id/leave', requireAuth, requireChatConversation, (req, res) => internalChatController.leaveChannel(req, res));
+router.post('/internal-chat/channels/:id/sub-owner/:targetUserId', requireAuth, requireChatConversation, (req, res) => internalChatController.toggleSubOwner(req, res));
+router.get('/internal-chat/conversations/:id/details', requireAuth, requireChatConversation, (req, res) => internalChatController.getConversationDetails(req, res));
+router.post('/internal-chat/conversations/:id/read', requireAuth, requireChatConversation, (req, res) => internalChatController.markAsRead(req, res));
+router.post('/internal-chat/messages/:id/reactions', requireAuth, requireChatMessage, (req, res) => internalChatController.toggleReaction(req, res));
+router.post('/internal-chat/messages/:id/pin', requireAuth, requireChatMessage, (req, res) => internalChatController.togglePinMessage(req, res));
+router.put('/internal-chat/messages/:id', requireAuth, requireChatMessage, (req, res) => internalChatController.editMessage(req, res));
+router.delete('/internal-chat/messages/:id', requireAuth, requireChatMessage, (req, res) => internalChatController.deleteMessage(req, res));
 
 module.exports = router;

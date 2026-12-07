@@ -12,7 +12,7 @@ export const authApi = {
   completeOnboarding: () => http.post('/auth/onboarding/complete'),
 
   logout: () =>
-    http.post('/auth/logout').catch(() => {}),
+    http.post('/auth/logout'),
 
   me: () =>
     http.get('/auth/me'),

@@ -456,8 +456,12 @@ function goTo(path) {
 
 async function handleLogout() {
   showUserMenu.value = false
-  await auth.logout()
-  router.push('/login')
+  try {
+    await auth.logout()
+    router.push('/login')
+  } catch {
+    ui.showToast('Não foi possível encerrar a sessão. Tente novamente.', 'error')
+  }
 }
 
 // Fechar popover ao clicar fora ou pressionar Escape

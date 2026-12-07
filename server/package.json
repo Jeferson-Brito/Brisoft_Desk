@@ -25,5 +25,8 @@
     "ws": "^8.21.3"
   },
   "author": "Brisoft Tecnologia",
-  "license": "ISC"
+  "license": "ISC",
+  "overrides": {
+    "qs": "6.17.1"
+  }
 }

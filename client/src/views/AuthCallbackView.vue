@@ -76,10 +76,10 @@ async function closeProviderSession() {
 }
 
 async function openApp(data) {
-  if (!data.success || !data.token || !data.user) {
+  if (!data.success || !data.user) {
     throw new Error('Não foi possível iniciar sua sessão.')
   }
-  auth.setSession(data.token, data.user)
+  auth.setSession(data.user)
   await closeProviderSession()
   await router.replace({ name: data.user.role === 'Administrador' ? 'dashboard' : 'atendimentos' })
 }

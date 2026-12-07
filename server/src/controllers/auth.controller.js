@@ -8,15 +8,13 @@
 // ==========================================================================
 
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const { supabase, rawSupabase, publicAuthClient, isSupabaseConfigured, isSaasTenancyEnabled } = require('../config/supabase');
 const { enrichUserAccess } = require('../services/access-control.service');
 const userCargoService = require('../services/user-cargo.service');
 const { LEGACY_COMPANY_ID, runWithTenant } = require('../services/tenant-context');
 const { randomUUID } = require('node:crypto');
 
-const JWT_SECRET = process.env.JWT_SECRET;
-const JWT_EXPIRES = '24h';
+const { issueSession, clearSessionCookie, readSessionCookie, verifySession, revokeSession } = require('../services/session.service');
 const TERMS_VERSION = '2026-12-06';
 
 function sanitizePhone(val) {
@@ -103,12 +101,7 @@ async function buildAppSession(user) {
   Object.assign(publicUser, resolved, { department_name, department_color });
   if (user.company_id) await runWithTenant(user, () => userCargoService.enrichUserWithCargo(publicUser));
   else await userCargoService.enrichUserWithCargo(publicUser);
-  const token = jwt.sign({
-    id: user.id, email: user.email, name: user.name, role: user.role,
-    company_id: user.company_id, is_temporary: !!user.is_temporary,
-    department_id: user.department_id, department_name
-  }, JWT_SECRET, { expiresIn: JWT_EXPIRES });
-  return { token, user: publicUser };
+  return publicUser;
 }
 
 // ==========================================================================
@@ -141,7 +134,7 @@ class AuthController {
       const { data: authData, error: authError } = await rawSupabase.auth.getUser(accessToken);
       const identity = authData?.user;
       const email = String(identity?.email || '').trim().toLowerCase();
-      if (authError || !identity || !email || !(identity.email_confirmed_at || identity.confirmed_at)) {
+      if (authError || !identity || !email || !identity.email_confirmed_at) {
         return res.status(401).json({ success: false, error: 'Confirme seu e-mail no provedor antes de continuar.' });
       }
 
@@ -162,7 +155,8 @@ class AuthController {
           return res.status(401).json({ success: false, error: 'Não foi possível vincular esta conta.' });
         }
         if (!user.auth_user_id) {
-          const linked = await rawSupabase.from('users').update({ auth_user_id: identity.id }).eq('id', user.id).select('id').maybeSingle();
+          const linked = await rawSupabase.from('users').update({ auth_user_id: identity.id })
+            .eq('id', user.id).is('auth_user_id', null).select('id').maybeSingle();
           if (linked.error || !linked.data) throw linked.error || new Error('Não foi possível vincular a conta.');
           user.auth_user_id = identity.id;
         }
@@ -224,10 +218,11 @@ class AuthController {
         user = created.data;
       }
 
-      const session = await buildAppSession(user);
+      const publicUser = await buildAppSession(user);
       const { clearLoginAttempts } = require('../middleware/auth.middleware');
       clearLoginAttempts(req);
-      return res.json({ success: true, ...session });
+      issueSession(res, publicUser);
+      return res.json({ success: true, user: publicUser });
     } catch (err) {
       console.error('Erro ao provisionar conta:', err?.message || err);
       return res.status(500).json({ success: false, error: 'Não foi possível preparar sua conta. Tente novamente.' });
@@ -255,14 +250,10 @@ class AuthController {
       // 1. Verificar admin temporário primeiro (em memória)
       const tempAdmin = await checkTempAdmin(email, password);
       if (tempAdmin) {
-        const token = jwt.sign(
-          { id: tempAdmin.id, email: tempAdmin.email, name: tempAdmin.name, role: tempAdmin.role, is_temporary: true, company_id: LEGACY_COMPANY_ID },
-          JWT_SECRET,
-          { expiresIn: JWT_EXPIRES }
-        );
         const { clearLoginAttempts } = require('../middleware/auth.middleware');
         clearLoginAttempts(req);
-        return res.json({ success: true, token, user: tempAdmin });
+        issueSession(res, tempAdmin);
+        return res.json({ success: true, user: tempAdmin });
       }
 
       // 2. Verificar usuários do banco de dados
@@ -320,13 +311,14 @@ class AuthController {
 
       user.phone = sanitizePhone(user.phone);
 
-      const { token, user: userWithAccess } = await buildAppSession({ ...user, department_name, department_color });
+      const userWithAccess = await buildAppSession({ ...user, department_name, department_color });
 
       // Retorna os dados do usuário sem o hash da senha
       const userPublic = { ...userWithAccess, department_name, department_color, phone: user.phone };
       const { clearLoginAttempts } = require('../middleware/auth.middleware');
       clearLoginAttempts(req);
-      return res.json({ success: true, token, user: userPublic });
+      issueSession(res, userPublic);
+      return res.json({ success: true, user: userPublic });
 
     } catch (err) {
       console.error('Erro no login:', err);
@@ -478,13 +470,12 @@ class AuthController {
       refreshed.phone = sanitizePhone(refreshed.phone);
       const publicUser = await enrichUserAccess(refreshed);
       await userCargoService.enrichUserWithCargo(publicUser);
-      const token = jwt.sign(
-        { id: publicUser.id, email: publicUser.email, name: publicUser.name, role: publicUser.role, cargo: publicUser.cargo, company_id: publicUser.company_id, is_temporary: false, department_id: publicUser.department_id, department_name: publicUser.department_name },
-        JWT_SECRET,
-        { expiresIn: JWT_EXPIRES }
-      );
+      if (updates.password_hash) {
+        req.app.get('io')?.in(`user:${id}`).disconnectSockets(true);
+        issueSession(res, publicUser);
+      }
       global.broadcastOnlineUsers?.();
-      return res.json({ success: true, user: publicUser, token });
+      return res.json({ success: true, user: publicUser });
     } catch (err) {
       console.error('Erro ao atualizar perfil:', err.message);
       return res.status(500).json({ success: false, error: 'Não foi possível atualizar o perfil.' });
@@ -495,7 +486,25 @@ class AuthController {
    * POST /api/auth/logout
    */
   async logout(req, res) {
-    // JWT é stateless — o cliente apenas descarta o token
+    const token = readSessionCookie(req);
+    let session;
+    try {
+      if (token) session = verifySession(token);
+    } catch (_) {
+      // Sessões expiradas também precisam ter o cookie removido.
+    }
+    if (session?.jti) {
+      try {
+        await revokeSession(session);
+        const disconnect = () => req.app.get('io')?.in(`session:${session.jti}`).disconnectSockets(true);
+        if (session.company_id) runWithTenant(session, disconnect);
+        else disconnect();
+      } catch (error) {
+        console.error('Falha ao revogar sessão:', error.message);
+        return res.status(503).json({ success: false, error: 'Não foi possível encerrar a sessão. Tente novamente.' });
+      }
+    }
+    clearSessionCookie(res);
     return res.json({ success: true, message: 'Logout realizado com sucesso.' });
   }
 }

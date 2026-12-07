@@ -15,3 +15,6 @@ Para backups das sessões do WhatsApp, configure `WHATSAPP_SESSION_ENCRYPTION_KE
 O servidor restaura snapshots legados e grava os novos backups de produção criptografados. Depois de confirmar a restauração com o novo formato, revise a retenção dos arquivos legados no bucket. A chave precisa ser preservada enquanto houver backups criptografados com ela.
 
 Não habilite o modo SaaS antes da migração: o cadastro permanece bloqueado enquanto essa chave estiver desligada. Antes de vender acesso a várias empresas, ainda é necessário concluir e validar o isolamento de sessões/conexões do WhatsApp, arquivos de mídia e tarefas em segundo plano, que atualmente partem de serviços compartilhados.
+# Atualização de segurança
+
+Antes do deploy que usa sessões por cookie, aplique `migrations/20261207_security_sessions_and_chat.sql` após a migração de empresas. Ela cria o registro de sessões revogadas e provisiona um canal geral por empresa. Após o deploy, sessões anteriores precisarão de um novo login. A produção exige HTTPS e `SAAS_TENANCY_ENABLED=true`.

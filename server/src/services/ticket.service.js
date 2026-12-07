@@ -419,18 +419,10 @@ function canUserAccessTicket(user, ticket) {
   if (isAdmin(user)) return true;
   if (isSupervisor(user)) return departmentIds(user).includes(String(ticket.department_id || ''));
 
-  // Se o atendimento está em andamento com outro atendente, apenas o próprio atendente tem acesso direto
-  if (ticket.status === 'em_atendimento' && (ticket.user_id || ticket.agent_name)) {
-    const isOwner = (user.id && ticket.user_id && String(ticket.user_id) === String(user.id)) ||
-                    (user.name && ticket.agent_name === user.name);
-    return isOwner;
-  }
-
-  return Boolean(
-    (ticket.agent_name && ticket.agent_name === user.name) ||
-    (ticket.department_id && String(ticket.department_id) === String(user.department_id)) ||
-    (ticket.department && user.department && ticket.department.toLowerCase() === user.department.toLowerCase())
-  );
+  const owned = user.id && ticket.user_id && String(ticket.user_id) === String(user.id);
+  if (owned) return true;
+  if (ticket.user_id || ticket.status === 'finalizado') return false;
+  return Boolean(ticket.department_id && String(ticket.department_id) === String(user.department_id));
 }
 
 function scopeTicketQuery(query, user) {
@@ -440,9 +432,10 @@ function scopeTicketQuery(query, user) {
     return ids.length ? query.in('department_id', ids) : query.is('id', null);
   }
   const filters = [];
-  if (user.name) filters.push(`agent_name.eq.${user.name}`);
-  if (user.department_id) filters.push(`department_id.eq.${user.department_id}`);
-  if (user.department) filters.push(`department.eq.${user.department}`);
+  const id = uuidOrNull(user.id);
+  const departmentId = uuidOrNull(user.department_id);
+  if (id) filters.push(`user_id.eq.${id}`);
+  if (departmentId) filters.push(`and(department_id.eq.${departmentId},user_id.is.null,status.neq.finalizado)`);
   return filters.length ? query.or(filters.join(',')) : query.is('id', null);
 }
 
@@ -452,8 +445,6 @@ function historyTicketVisibleToUser(user, ticket, participatedTicketIds = new Se
   if (isSupervisor(user)) return departmentIds(user).includes(String(ticket.department_id || ''));
   return Boolean(
     (user.id && ticket.user_id && String(ticket.user_id) === String(user.id)) ||
-    (user.name && ticket.agent_name === user.name) ||
-    (user.name && ticket.encerrado_por === user.name) ||
     participatedTicketIds.has(String(ticket.id))
   );
 }
@@ -464,9 +455,6 @@ async function analystParticipatedInTicket(user, ticketId) {
   const validUserId = uuidOrNull(user.id);
   if (validUserId && messageUserIdColumnAvailable !== false) {
     queries.push(supabase.from('messages').select('id').eq('ticket_id', ticketId).eq('user_id', validUserId).limit(1).maybeSingle());
-  }
-  if (user.name) {
-    queries.push(supabase.from('messages').select('id').eq('ticket_id', ticketId).eq('sender_name', user.name).limit(1).maybeSingle());
   }
   const results = await Promise.all(queries);
   return results.some(result => !result.error && Boolean(result.data));
@@ -509,8 +497,6 @@ async function canUserAccessTicketDetails(user, ticket) {
   if (await isTicketCollaborator(user.id, ticket.id)) return true;
   if (ticket.status !== 'finalizado') return canUserAccessTicket(user, ticket);
   if (historyTicketVisibleToUser(user, ticket)) return true;
-  if (user.department_id && ticket.department_id && String(user.department_id) === String(ticket.department_id)) return true;
-  if (user.department && ticket.department && user.department.toLowerCase() === ticket.department.toLowerCase()) return true;
   return analystParticipatedInTicket(user, ticket.id);
 }
 
@@ -526,16 +512,16 @@ function selectOutboundWhatsAppAccount(accounts, department) {
 
 function emitTicketEvent(io, event, payload, ticket) {
   if (!io || !ticket) return;
-  let target = io.to('admins');
+  const rooms = ['admins'];
+  if (ticket.user_id) rooms.push(`user:${ticket.user_id}`);
   if (ticket.department_id) {
-    target = target.to(`department:${ticket.department_id}`);
-  } else {
-    target = target.to('company:general');
+    rooms.push(`supervisor-department:${ticket.department_id}`);
+    if (!ticket.user_id && ticket.status !== 'finalizado') rooms.push(`department:${ticket.department_id}`);
   }
-  if (ticket.user_id) {
-    target = target.to(`user:${ticket.user_id}`);
+  io.to(rooms).emit(event, payload);
+  if (['ticket_updated', 'ticket_created', 'ticket_transferred', 'ticket_closed', 'queue_updated'].includes(event)) {
+    io.emit('tickets_updated');
   }
-  target.emit(event, payload);
 }
 
 const unclaimedActivityThrottle = new Map();
@@ -565,11 +551,7 @@ function emitUnclaimedWhatsAppActivity(io, ticket, previewText) {
     timestamp: now
   };
 
-  if (ticket.department_id) {
-    io.to('admins').to(`department:${ticket.department_id}`).emit('unclaimed_whatsapp_activity', payload);
-  } else {
-    io.emit('unclaimed_whatsapp_activity', payload);
-  }
+  emitTicketEvent(io, 'unclaimed_whatsapp_activity', payload, ticket);
 }
 
 function assertSupabase(result, context) {
@@ -2285,8 +2267,7 @@ ${rendered}`,
         tickets = tickets.filter(t => {
           if (t.is_group || t.status === 'grupo') return true;
           if (t.status === 'aguardando' || t.status === 'chatbot' || !t.user_id) return true;
-          const isOwner = (user?.id && t.user_id && String(t.user_id) === String(user.id)) ||
-                          (user?.name && t.agent_name === user.name);
+          const isOwner = user?.id && t.user_id && String(t.user_id) === String(user.id);
           if (isOwner) return true;
           const isColab = (collaboratorsByTicket.get(t.id) || []).some(c => String(c.id) === String(user?.id));
           return isColab;
@@ -2643,7 +2624,7 @@ ${rendered}`,
 
     if (isSupabaseConfigured()) {
       const baseQuery = () => supabase.from('tickets')
-        .select('id, client_name, phone, department, department_id, status')
+        .select('id, client_name, phone, department, department_id, status, user_id')
         .in('status', ['chatbot', 'aguardando', 'em_atendimento'])
         .order('created_at', { ascending: false })
         .limit(1);
@@ -2749,18 +2730,11 @@ ${rendered}`,
         if (validUserId && messageUserIdColumnAvailable !== false) {
           participationQueries.push(supabase.from('messages').select('ticket_id').eq('user_id', validUserId).order('created_at', { ascending: false }).limit(500));
         }
-        if (user?.name) {
-          participationQueries.push(supabase.from('messages').select('ticket_id').eq('sender_name', user.name).order('created_at', { ascending: false }).limit(500));
-        }
         const participationResults = await Promise.all(participationQueries);
         participatedTicketIds = new Set(participationResults.flatMap(result => result.error ? [] : (result.data || []).map(item => String(item.ticket_id))));
 
         const ticketQueries = [];
         if (validUserId) ticketQueries.push(baseQuery().eq('user_id', validUserId).order('updated_at', { ascending: false }).limit(200));
-        if (user?.name) {
-          ticketQueries.push(baseQuery().eq('agent_name', user.name).order('updated_at', { ascending: false }).limit(200));
-          ticketQueries.push(baseQuery().eq('encerrado_por', user.name).order('updated_at', { ascending: false }).limit(200));
-        }
         const participantIds = [...participatedTicketIds];
         for (let index = 0; index < participantIds.length; index += 100) {
           ticketQueries.push(baseQuery().in('id', participantIds.slice(index, index + 100)).order('updated_at', { ascending: false }).limit(200));
@@ -2890,20 +2864,19 @@ ${rendered}`,
       if (filters.dateTo) {
         query = query.lte('created_at', filters.dateTo + 'T23:59:59.999Z');
       }
-      if (filters.agentName) {
-        query = query.or(`agent_name.eq.${filters.agentName},encerrado_por.eq.${filters.agentName}`);
-      }
 
       const { data: tickets, error } = await query.order('created_at', { ascending: false }).limit(100);
       if (error) throw error;
       if (!tickets || tickets.length === 0) return [];
 
-      let filteredTickets = tickets;
+      let filteredTickets = filters.agentName
+        ? tickets.filter(ticket => ticket.agent_name === filters.agentName || ticket.encerrado_por === filters.agentName)
+        : tickets;
 
       // Busca por palavra-chave (ex: "Nota Fiscal") no resumo ou no corpo das mensagens
       if (filters.search && typeof filters.search === 'string' && filters.search.trim()) {
         const term = filters.search.trim().toLowerCase();
-        const ticketIds = tickets.map(t => t.id);
+        const ticketIds = filteredTickets.map(t => t.id);
 
         let matchedTicketIds = new Set();
         if (ticketIds.length > 0) {
@@ -2915,7 +2888,7 @@ ${rendered}`,
           (matchedMsgs || []).forEach(m => matchedTicketIds.add(String(m.ticket_id)));
         }
 
-        filteredTickets = tickets.filter(t => {
+        filteredTickets = filteredTickets.filter(t => {
           if (matchedTicketIds.has(String(t.id))) return true;
           if (t.preview && t.preview.toLowerCase().includes(term)) return true;
           if (t.client_name && t.client_name.toLowerCase().includes(term)) return true;
@@ -3144,7 +3117,7 @@ ${rendered}`,
           return { success: false, error: `Este contato já está sendo atendido por ${ticket.agent_name || 'outro atendente'}.` };
         }
         shouldRecordStart = !(ticket.status === 'em_atendimento' && (
-          String(ticket.user_id || '') === String(currentUser.id || '') || ticket.agent_name === currentUser.name
+          String(ticket.user_id || '') === String(currentUser.id || '')
         ));
         const updatePayload = {
           status: 'em_atendimento',
@@ -3618,7 +3591,7 @@ ${rendered}`,
       if (existingTicket.is_group) return { success: false, error: 'Grupos do WhatsApp permanecem sempre abertos e não precisam ser assumidos.' };
 
       // Se o chamado já está em atendimento e atribuído ao mesmo usuário, retorna com sucesso
-      if (existingTicket.status === 'em_atendimento' && (existingTicket.user_id === currentUser.id || existingTicket.agent_name === currentUser.name)) {
+      if (existingTicket.status === 'em_atendimento' && (existingTicket.user_id === currentUser.id)) {
         const fullTicket = await this.getFullTicket(ticketId);
         return { success: true, ticket: fullTicket };
       }
@@ -3679,7 +3652,7 @@ ${rendered}`,
           .eq('id', ticketId)
           .maybeSingle();
         if (latestError) throw latestError;
-        if (latestTicket?.status === 'em_atendimento' && (latestTicket.user_id === currentUser.id || latestTicket.agent_name === currentUser.name)) {
+        if (latestTicket?.status === 'em_atendimento' && (latestTicket.user_id === currentUser.id)) {
           const fullTicket = await this.getFullTicket(ticketId);
           return { success: true, ticket: fullTicket };
         }
@@ -3696,36 +3669,50 @@ ${rendered}`,
   async transferTicket(ticketId, transferData, currentUser, io, whatsappService) {
     if (!isSupabaseConfigured()) return { success: false, error: 'Supabase nao configurado' };
     try {
-      const { departmentId, departmentName, targetUserId, targetUserName, note } = transferData;
+      const { departmentId, targetUserId, note } = transferData;
+      if (!uuidOrNull(departmentId)) return { success: false, error: 'Selecione um departamento de destino válido.' };
       if (isSupervisor(currentUser) && (!departmentId || !canAccessDepartment(currentUser, departmentId))) {
         return { success: false, error: 'Supervisores só podem transferir atendimentos entre os departamentos sob sua supervisão.' };
       }
       
       const { data: currentTicket } = await supabase
         .from('tickets')
-        .select('id, jid, raw_jid, phone, client_name, department, department_id, agent_name, status, channel, is_group')
+        .select('id, jid, raw_jid, phone, client_name, department, department_id, user_id, agent_name, status, channel, is_group')
         .eq('id', ticketId)
         .single();
 
       if (!currentTicket || !canUserAccessTicket(currentUser, currentTicket)) return { success: false, error: 'Ticket nao encontrado' };
       if (currentTicket.is_group) return { success: false, error: 'Grupos são permanentes e não podem ser transferidos como atendimentos.' };
 
+      const { data: department, error: departmentError } = await supabase.from('departments')
+        .select('id, name').eq('id', departmentId).maybeSingle();
+      if (departmentError || !department) return { success: false, error: 'Departamento de destino indisponível.' };
+
+      let targetUser = null;
+      if (targetUserId) {
+        if (!uuidOrNull(targetUserId)) return { success: false, error: 'Atendente de destino inválido.' };
+        const { data, error } = await supabase.from('users').select('id, name, department_id, role')
+          .eq('id', targetUserId).eq('is_active', true).maybeSingle();
+        if (error || !data || (data.department_id && data.department_id !== department.id && data.role !== 'admin')) {
+          return { success: false, error: 'Atendente indisponível para o departamento de destino.' };
+        }
+        targetUser = data;
+      }
+
       const oldDept = currentTicket.department || 'Geral';
-      const newDept = departmentName || 'Novo Departamento';
+      const newDept = department.name;
+      const targetUserName = targetUser?.name;
       const now = new Date();
       const timeStr = makeTimeStr(now);
 
       const updatePayload = {
         updated_at: now.toISOString(),
-        department: newDept
+        department: newDept,
+        department_id: department.id
       };
 
-      if (departmentId && departmentId.length > 10) {
-        updatePayload.department_id = departmentId;
-      }
-
-      if (targetUserName) {
-        updatePayload.user_id = uuidOrNull(targetUserId);
+      if (targetUser) {
+        updatePayload.user_id = targetUser.id;
         updatePayload.agent_name = targetUserName;
         updatePayload.assumed = true;
         updatePayload.status = 'em_atendimento';
@@ -3806,7 +3793,7 @@ ${rendered}`,
 
       const { data: ticket } = await supabase
         .from('tickets')
-        .select('id, jid, raw_jid, phone, client_name, department, department_id, agent_name, channel, is_employee, is_group')
+        .select('id, jid, raw_jid, phone, client_name, department, department_id, user_id, status, agent_name, channel, is_employee, is_group')
         .eq('id', ticketId)
         .single();
 

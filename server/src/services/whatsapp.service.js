@@ -633,9 +633,17 @@ class WhatsAppService {
     const ownedAccounts = [...this.accounts.values()].filter(item => item.companyId === companyId);
     if (ownedAccounts.length >= 20) throw new Error('Limite de 20 contas do WhatsApp atingido por empresa.');
     if (!companyId && require('../config/supabase').isSaasTenancyEnabled()) throw new Error('Empresa não identificada para criar a conexão.');
-    const account = this.ensureAccount({ id: crypto.randomUUID(), company_id: companyId, name: cleanName, active: true, ...value });
-    if (account.fallbackDepartmentId) await this.validateFallbackDepartment(account);
-    await this.saveConfigs();
+    const routing = await this.validateAccountRouting(value);
+    const account = this.ensureAccount({
+      id: crypto.randomUUID(), company_id: companyId, name: cleanName, active: true,
+      ...routing
+    });
+    try {
+      await this.saveConfigs(null, { throwOnError: true });
+    } catch (error) {
+      this.accounts.delete(account.id);
+      throw error;
+    }
     await this.initialize(account.id);
     return this.publicAccount(account, true);
   }
@@ -645,6 +653,19 @@ class WhatsAppService {
     if (!account) throw new Error('Conta do WhatsApp não encontrada.');
     if (!isSupabaseConfigured()) throw new Error('O Supabase precisa estar configurado para salvar o roteamento do WhatsApp.');
 
+    const routing = await this.validateAccountRouting(value);
+
+    await applyAccountRoutingWithPersistence(
+      account,
+      routing,
+      () => this.saveConfigs(null, { throwOnError: true })
+    );
+    this.emitAccounts();
+    if (account.status === 'connected') this.syncAccountGroups(account).catch(() => {});
+    return this.publicAccount(account, true);
+  }
+
+  async validateAccountRouting(value) {
     const routing = normalizeAccountRouting(value);
     if (routing.routingMode === ROUTING_MODE_DEPARTMENT) {
       if (!routing.departmentId) throw new Error('Selecione o departamento vinculado a este WhatsApp.');
@@ -668,23 +689,7 @@ class WhatsAppService {
       routing.fallbackDepartmentName = null;
     }
 
-    await applyAccountRoutingWithPersistence(
-      account,
-      routing,
-      () => this.saveConfigs(null, { throwOnError: true })
-    );
-    this.emitAccounts();
-    if (account.status === 'connected') this.syncAccountGroups(account).catch(() => {});
-    return this.publicAccount(account, true);
-  }
-
-  async validateFallbackDepartment(account) {
-    if (!account?.fallbackDepartmentId) return null;
-    const { data, error } = await supabase.from('departments').select('id, name').eq('id', account.fallbackDepartmentId).maybeSingle();
-    if (error || !data) throw new Error('O departamento padrão individual não foi encontrado.');
-    account.fallbackDepartmentId = data.id;
-    account.fallbackDepartmentName = data.name;
-    return data;
+    return routing;
   }
 
   async initialize(accountId, { isAutoReconnect = false } = {}) {

@@ -17,8 +17,8 @@ test('supervisor consulta somente conversas dos departamentos vinculados', () =>
 test('analista consulta apenas conversas atendidas ou em que participou', () => {
   const analyst = { id: 'u1', name: 'Ana', role: 'Analista', department_id: 'financeiro' };
   assert.equal(visible(analyst, { id: 't1', user_id: 'u1', department_id: 'financeiro' }), true);
-  assert.equal(visible(analyst, { id: 't2', agent_name: 'Ana', department_id: 'financeiro' }), true);
-  assert.equal(visible(analyst, { id: 't3', encerrado_por: 'Ana', department_id: 'financeiro' }), true);
+  assert.equal(visible(analyst, { id: 't2', agent_name: 'Ana', department_id: 'financeiro' }), false);
+  assert.equal(visible(analyst, { id: 't3', encerrado_por: 'Ana', department_id: 'financeiro' }), false);
   assert.equal(visible(analyst, { id: 't4', department_id: 'financeiro' }, new Set(['t4'])), true);
   assert.equal(visible(analyst, { id: 't5', agent_name: 'Carlos', department_id: 'financeiro' }), false);
 });

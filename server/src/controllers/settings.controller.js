@@ -5,12 +5,14 @@
 const { supabase } = require('../config/supabase');
 const { DEFAULT_BOT_CONFIG, normalizeBotConfig, invalidateBotConfigCache } = require('../services/bot-config.service');
 const { isAdmin } = require('../services/access-control.service');
+const PUBLIC_SETTINGS = ['company_info', 'bot_config', 'whatsapp_disconnect_rules'];
 
 class SettingsController {
   
   async getSettings(req, res) {
     try {
-      const { data, error } = await supabase.from('system_settings').select('*');
+      const { data, error } = await supabase.from('system_settings')
+        .select('key, value').in('key', PUBLIC_SETTINGS);
       
       if (error && error.code !== 'PGRST205') {
         throw error;
@@ -37,7 +39,7 @@ class SettingsController {
 
   async saveSetting(req, res) {
     const { key, value } = req.body;
-    if (!key || typeof value === 'undefined') {
+    if (!PUBLIC_SETTINGS.includes(key) || typeof value === 'undefined') {
       return res.status(400).json({ success: false, error: 'Chave (key) e valor (value) são obrigatórios.' });
     }
 

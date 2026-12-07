@@ -3,11 +3,10 @@
 // Verifica JWT e permissões de administrador
 // ==========================================================================
 
-const jwt = require('jsonwebtoken');
 const { supabase, rawSupabase, isSupabaseConfigured, isSaasTenancyEnabled } = require('../config/supabase');
 const { enrichUserAccess, isAdmin, isSupervisor } = require('../services/access-control.service');
 const { LEGACY_COMPANY_ID, runWithTenant } = require('../services/tenant-context');
-const JWT_SECRET = process.env.JWT_SECRET;
+const { isSessionRevoked, readSessionCookie, verifySession } = require('../services/session.service');
 
 const loginAttempts = new Map();
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -60,7 +59,8 @@ function assertCredentialsStillValid(payload, user) {
 }
 
 async function resolveAuthenticatedUser(token) {
-  const payload = jwt.verify(token, JWT_SECRET);
+  const payload = verifySession(token);
+  if (await isSessionRevoked(payload.jti)) throw new Error('Sessão encerrada');
 
   if (payload.id === '__temp_admin__' && payload.is_temporary === true) {
     const { isTempAdminActive } = require('../controllers/auth.controller');
@@ -109,7 +109,7 @@ async function resolveAuthenticatedUser(token) {
  */
 async function requireAuth(req, res, next) {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
+  const token = readSessionCookie(req) || (process.env.NODE_ENV !== 'production' && authHeader?.split(' ')[1]);
 
   if (!token) {
     return res.status(401).json({ success: false, error: 'Não autenticado. Faça login para continuar.' });
@@ -117,31 +117,38 @@ async function requireAuth(req, res, next) {
 
   try {
     req.user = await resolveAuthenticatedUser(token);
+    res.set?.('Cache-Control', 'no-store');
     return req.user.company_id ? runWithTenant(req.user, next) : next();
   } catch (err) {
     return res.status(401).json({ success: false, error: 'Sessão inválida ou expirada. Faça login novamente.' });
   }
 }
 
-function loginRateLimit(req, res, next) {
-  const key = req.ip || req.socket?.remoteAddress || 'unknown';
-  const now = Date.now();
+function countAttempt(key, now) {
   const previous = loginAttempts.get(key);
   const entry = !previous || now - previous.startedAt >= LOGIN_WINDOW_MS
     ? { startedAt: now, count: 0 }
     : previous;
-
   entry.count += 1;
   loginAttempts.set(key, entry);
-  if (entry.count > LOGIN_MAX_ATTEMPTS) {
+  return entry.count;
+}
+
+function loginRateLimit(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const ipAttempts = countAttempt(`ip:${ip}`, now);
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : '';
+  if (ipAttempts > 100 || (email && countAttempt(`login:${ip}:${email}`, now) > LOGIN_MAX_ATTEMPTS)) {
     return res.status(429).json({ success: false, error: 'Muitas tentativas de login. Aguarde alguns minutos.' });
   }
   return next();
 }
 
 function clearLoginAttempts(req) {
-  const key = req.ip || req.socket?.remoteAddress || 'unknown';
-  loginAttempts.delete(key);
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  if (typeof req.body?.email !== 'string') return;
+  loginAttempts.delete(`login:${ip}:${req.body.email.trim().toLowerCase().slice(0, 254)}`);
 }
 
 /**

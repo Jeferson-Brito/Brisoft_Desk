@@ -16,17 +16,11 @@ export function shouldIgnoreUnauthorized() {
   return Date.now() < ignoreUnauthorizedUntil
 }
 
-function loadStoredToken() {
-  const sharedToken = localStorage.getItem(TOKEN_KEY)
-  const legacyTabToken = sessionStorage.getItem(TOKEN_KEY)
-  if (!sharedToken && legacyTabToken) localStorage.setItem(TOKEN_KEY, legacyTabToken)
-  if (legacyTabToken) sessionStorage.removeItem(TOKEN_KEY)
-  return sharedToken || legacyTabToken || null
-}
-
 export const useAuthStore = defineStore('auth', () => {
   // ─── State ──────────────────────────────────────────────────────────────────
-  const token = ref(loadStoredToken())
+  localStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(TOKEN_KEY)
+  const sessionVersion = ref(0)
   const user  = ref(null)
   const initialized = ref(false)
 
@@ -41,16 +35,19 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function checkInactivity() {
-    if (!token.value) return
+    if (!user.value) return
     const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0)
     if (last && Date.now() - last > INACTIVITY_TIMEOUT_MS) {
-      handleInactivityLogout()
+      return handleInactivityLogout()
     }
   }
 
-  function handleInactivityLogout() {
-    clearLiveState()
-    clearSession()
+  async function handleInactivityLogout() {
+    try {
+      await logout()
+    } catch {
+      return
+    }
     if (window.location.pathname !== '/login') {
       const destination = `${window.location.pathname}${window.location.search}${window.location.hash}`
       window.location.assign(`/login?reason=inactivity&redirect=${encodeURIComponent(destination)}`)
@@ -88,7 +85,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   // ─── Getters ─────────────────────────────────────────────────────────────────
-  const isAuthenticated = computed(() => !!token.value)
+  const isAuthenticated = computed(() => !!user.value)
   const isAdmin         = computed(() => user.value?.role === 'Administrador')
   const isSupervisor    = computed(() => user.value?.role === 'Supervisor')
   const canManageTeam   = computed(() => isAdmin.value || isSupervisor.value)
@@ -104,11 +101,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   // ─── Actions ─────────────────────────────────────────────────────────────────
 
-  function setSession(newToken, newUser) {
-    token.value = newToken
-    user.value  = newUser
-    localStorage.setItem(TOKEN_KEY, newToken)
-    sessionStorage.removeItem(TOKEN_KEY)
+  function setSession(newUser) {
+    sessionVersion.value++
+    user.value = newUser
     localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()))
     lastRecordedTime = Date.now()
     startInactivityTracker()
@@ -120,7 +115,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function clearSession() {
-    token.value = null
+    sessionVersion.value++
     user.value  = null
     localStorage.removeItem(TOKEN_KEY)
     sessionStorage.removeItem(TOKEN_KEY)
@@ -131,8 +126,8 @@ export const useAuthStore = defineStore('auth', () => {
   async function login(email, password, termsVersion) {
     try {
       const { data } = await authApi.login(email, password, termsVersion)
-      if (data.success && data.token) {
-        setSession(data.token, data.user)
+      if (data.success && data.user) {
+        setSession(data.user)
         return { success: true }
       }
       return { success: false, error: data.error || 'E-mail ou senha incorretos.' }
@@ -158,7 +153,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout() {
-    authApi.logout().catch(() => {})
+    await authApi.logout()
     clearLiveState()
     clearSession()
   }
@@ -171,32 +166,20 @@ export const useAuthStore = defineStore('auth', () => {
     if (initAuthPromise) return initAuthPromise
 
     initAuthPromise = (async () => {
-      if (!token.value) {
-        initialized.value = true
-        return false
-      }
-
-      // Se passou mais de 12h de inatividade absoluta desde a última ação:
-      const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0)
-      if (last && Date.now() - last > INACTIVITY_TIMEOUT_MS) {
-        handleInactivityLogout()
-        initialized.value = true
-        return false
-      }
-
       try {
         const { data } = await authApi.me()
         if (data.success && data.user) {
           user.value = data.user
           initialized.value = true
-          startInactivityTracker()
-          return true
+          await checkInactivity()
+          if (user.value) startInactivityTracker()
+          return Boolean(user.value)
         }
       } catch (err) {
         const status = err?.response?.status
         if (status === 401 || status === 403) clearSession()
         initialized.value = true
-        return !status || status >= 500 ? Boolean(token.value) : false
+        return false
       }
       clearSession()
       initialized.value = true
@@ -216,7 +199,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     // state
-    token, user, initialized,
+    sessionVersion, user, initialized,
     // getters
     isAuthenticated, isAdmin, isSupervisor, canManageTeam, isTemporary, departmentId, departmentName, departmentIds, userName, userEmail,
     // actions

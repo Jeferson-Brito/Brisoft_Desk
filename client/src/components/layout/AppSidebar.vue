@@ -315,8 +315,13 @@ function onAtendimentosClick() {
 }
 
 async function handleLogout() {
-  await auth.logout()
-  router.push('/login')
+  try {
+    await auth.logout()
+    router.push('/login')
+  } catch {
+    const { useUiStore } = await import('@/stores/ui.store')
+    useUiStore().showToast('Não foi possível encerrar a sessão. Tente novamente.', 'error')
+  }
 }
 </script>
 
