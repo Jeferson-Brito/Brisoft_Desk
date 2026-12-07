@@ -25,11 +25,10 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden auto;
-  padding: clamp(28px, 4vw, 64px) clamp(34px, 5.5vw, 104px) 28px;
+  overflow: clip;
+  padding: clamp(20px, 6vh, 64px) clamp(34px, 5.5vw, 104px) clamp(14px, 4vh, 28px);
   background: #092c22;
   color: #fff;
-  scrollbar-color: #437361 #092c22;
 }
 
 .brand-atmosphere {
@@ -80,7 +79,7 @@
   width: 100%;
   max-width: 590px;
   margin-block: auto;
-  padding-block: clamp(38px, 7vh, 76px);
+  padding-block: clamp(16px, 5vh, 64px);
 }
 
 .brand-category {
@@ -97,7 +96,7 @@
 
 .brand-hero h2 {
   margin: 0;
-  font-size: clamp(2.65rem, 4.1vw, 5rem);
+  font-size: clamp(2.35rem, min(4.1vw, 8.9vh), 5rem);
   font-weight: 750;
   line-height: 1.02;
   letter-spacing: -.057em;
@@ -414,6 +413,12 @@
 
 .pwd-toggle-btn:hover { color: var(--login-green); background: #e9f3ec; }
 .auth-field-hint { margin: 0; color: var(--login-muted); font-size: .75rem; }
+.auth-password-match { min-height: 1.4em; }
+.auth-field-error { color: #932b2b; }
+.auth-field-success { color: var(--login-green); }
+
+.form-input[aria-invalid="true"] { border-color: #b44343; }
+.form-input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px #b4434325; }
 
 .form-options-row {
   display: flex;
@@ -498,7 +503,20 @@
   outline-offset: 3px;
 }
 
-@media (max-width: 920px) {
+@media (max-height: 760px) {
+  .login-brand-panel { padding-block: 24px 16px; }
+  .brand-logo-img { width: 124px; }
+  .brand-hero { padding-block: 20px; }
+  .brand-category { margin-bottom: 12px; }
+  .brand-description, .brand-benefits { margin-top: 12px; }
+  .brand-preview { margin-top: 18px; gap: 8px; padding: 12px; }
+}
+
+@media (max-height: 580px) {
+  .brand-preview { display: none; }
+}
+
+@media (max-width: 920px), (max-height: 380px) {
   .login-split-page { grid-template-columns: 1fr; }
   .login-brand-panel { display: none; }
   .mobile-logo-img { display: block; width: 132px; height: auto; margin: 0 auto 20px; }

@@ -8,7 +8,7 @@
         <p class="brand-category"><i class="ri-whatsapp-line" aria-hidden="true"></i> Atendimento via WhatsApp</p>
         <h2>Um WhatsApp.<br /> <span>Toda a sua equipe.</span></h2>
         <p class="brand-description">
-          Organize as conversas, agilize as respostas e acompanhe seu atendimento em um só lugar.
+          Responda seus clientes no WhatsApp com um chatbot e organize os atendimentos da equipe em um só lugar.
         </p>
 
         <ul class="brand-benefits">
@@ -82,7 +82,17 @@
 
               <div class="form-field-group">
                 <label for="loginEmail">E-mail</label>
-                <input id="loginEmail" v-model="email" class="form-input" type="email" placeholder="voce@empresa.com.br" autocomplete="email" required />
+                <input
+                  id="loginEmail"
+                  v-model="email"
+                  class="form-input"
+                  type="email"
+                  placeholder="nome@exemplo.com"
+                  autocomplete="email"
+                  :aria-describedby="authMode === 'register' ? 'register-email-hint' : undefined"
+                  required
+                />
+                <p v-if="authMode === 'register'" id="register-email-hint" class="auth-field-hint">Pode usar um e-mail pessoal ou profissional.</p>
               </div>
 
               <div class="form-field-group">
@@ -108,6 +118,39 @@
                   </button>
                 </div>
                 <p v-if="authMode === 'register'" id="register-password-hint" class="auth-field-hint">Use pelo menos 8 caracteres.</p>
+              </div>
+
+              <div v-if="authMode === 'register'" class="form-field-group">
+                <label for="registerPasswordConfirmation">Confirmar senha</label>
+                <div class="form-password-wrap">
+                  <input
+                    id="registerPasswordConfirmation"
+                    ref="passwordConfirmationInput"
+                    v-model="passwordConfirmation"
+                    class="form-input"
+                    :type="showPasswordConfirmation ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    aria-describedby="register-password-match"
+                    :aria-invalid="passwordConfirmationMismatch"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="pwd-toggle-btn"
+                    :aria-label="showPasswordConfirmation ? 'Ocultar confirmação de senha' : 'Mostrar confirmação de senha'"
+                    @click="showPasswordConfirmation = !showPasswordConfirmation"
+                  >
+                    <i :class="showPasswordConfirmation ? 'ri-eye-off-line' : 'ri-eye-line'" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <p id="register-password-match" class="auth-password-match auth-field-hint" role="status">
+                  <span v-if="passwordConfirmationMismatch" class="auth-field-error">
+                    <i class="ri-error-warning-line" aria-hidden="true"></i> As senhas não coincidem.
+                  </span>
+                  <span v-else-if="passwordConfirmation" class="auth-field-success">
+                    <i class="ri-checkbox-circle-line" aria-hidden="true"></i> As senhas coincidem.
+                  </span>
+                </p>
               </div>
 
               <div v-if="authMode === 'login'" class="form-options-row">
@@ -181,8 +224,11 @@ const socket   = useSocket()
 
 const email        = ref('')
 const password     = ref('')
+const passwordConfirmation = ref('')
+const passwordConfirmationInput = ref(null)
 const rememberMe   = ref(true)
 const showPassword = ref(false)
+const showPasswordConfirmation = ref(false)
 const loading      = ref(false)
 const googlePending = ref(false)
 const errorMsg     = ref('')
@@ -197,12 +243,17 @@ const loginNeedsTerms = ref(false)
 const currentYear  = new Date().getFullYear()
 
 const isInactivityLogout = computed(() => route.query.reason === 'inactivity')
+const passwordConfirmationMismatch = computed(() =>
+  passwordConfirmation.value !== '' && passwordConfirmation.value !== password.value
+)
 
 watch(authMode, () => {
   acceptedTerms.value = false
   loginNeedsTerms.value = false
   showPassword.value = false
+  showPasswordConfirmation.value = false
   password.value = ''
+  passwordConfirmation.value = ''
   errorMsg.value = ''
   successMsg.value = ''
   infoMsg.value = ''
@@ -279,6 +330,12 @@ function switchAuthMode(mode) {
 }
 
 async function handleEmailRegistration() {
+  if (!passwordConfirmation.value || passwordConfirmationMismatch.value) {
+    errorMsg.value = ''
+    successMsg.value = ''
+    passwordConfirmationInput.value?.focus()
+    return
+  }
   if (!acceptedTerms.value) {
     errorMsg.value = 'Aceite os Termos de Uso para concluir o cadastro.'
     return
@@ -317,6 +374,9 @@ async function handleEmailRegistration() {
     } else {
       successMsg.value = 'Enviamos um link de confirmação para seu e-mail. Confirme o endereço para concluir o cadastro.'
       password.value = ''
+      passwordConfirmation.value = ''
+      showPassword.value = false
+      showPasswordConfirmation.value = false
     }
   } catch (err) {
     errorMsg.value = err.response?.data?.error || err.message || 'Não foi possível iniciar o cadastro.'
